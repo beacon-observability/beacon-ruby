@@ -23,6 +23,7 @@ class BudgetsTest < Minitest::Test
     }, runtime: @runtime).call(Rack::MockRequest.env_for("/?#{query}"))
     @runtime.force_flush
     event = @logger.events.fetch(0)
+    assert_equal RUBY_VERSION, @logger.records.fetch(0)[:attributes]['language_version']
     assert event['truncated']
     assert_equal 'request_budget', event['truncation_reason']
     refute event['collection_complete']
@@ -93,6 +94,7 @@ class BudgetsTest < Minitest::Test
     assert signal.pop(timeout: 3)
     @runtime.shutdown
     events = @logger.events
+    @logger.records.each { |record| assert_equal RUBY_VERSION, record[:attributes]['language_version'] }
     assert_operator events.size, :>=, 2
     assert_equal events[0]['dependencies'], events[1]['dependencies']
     refute_predicate @runtime, :enabled?

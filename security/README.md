@@ -5,7 +5,7 @@ upstream OpenTelemetry instrumentation. Beacon Ruby v2.0.0 distributes the separ
 GitHub asset; it is not published on RubyGems. Beacon Ruby v1.0.0 does not include it.
 
 The implementation pins [Beacon Security specification](https://github.com/beacon-observability/beacon-security-spec)
-commit `d9d76e5a41d974d294bb596e06918bb954319bf6`, emits **schema v2**, and implements
+commit `e6cc821991b8e7ae5ac73937fe36dee3a197f868`, emits **schema v2**, and implements
 **fingerprint v1**. The same versions are recorded in the packaged
 [contract.json](contract.json) and Ruby constants. All four pinned fingerprint
 vectors are checked by the tests. V1 events and legacy `SECURITY_*` settings are
@@ -193,6 +193,7 @@ The pinned output profile is `beacon-security-log-body-v1`; schema v2 and
 fingerprint v1 are unchanged. Inventory IDs retain the SHA-256 algorithm over the
 original timestamp and part index. Queueing does not change event time or IDs.
 
+Finding and inventory logs include `language_version` from `RUBY_VERSION`.
 Diagnostic files contain the same compact Body with an external LF delimiter for
 JSONL. Body-only archives omit event time and occurrence identity. Use native OTel
 metadata when those values are needed. Multipart planning and truncation account
