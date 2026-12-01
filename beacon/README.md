@@ -5,7 +5,7 @@ Beacon Ruby starts from the complete official
 source and Git history. This is an independent downstream repository, not a GitHub
 fork. The source repository is
 [beacon-observability/beacon-ruby](https://github.com/beacon-observability/beacon-ruby).
-This source tree targets `v2.0.0` (Security gem `0.3.0`, profiling gem `0.1.1`). See the [source installation guide](INSTALLATION.md)
+This source tree targets `v2.1.0` (Security gem `0.4.0`, profiling gem `0.1.1`). See the [source installation guide](INSTALLATION.md)
 and [release notes](releases/2.0.0.md) for the fixed release scope and limitations.
 
 The selected maintenance model preserves instrumentation sources so that future

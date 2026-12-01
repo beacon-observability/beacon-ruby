@@ -12,6 +12,9 @@ import uuid
 
 def main():
     root = Path(__file__).resolve().parents[1]
+    ruby_version = subprocess.check_output(
+        ["bundle", "exec", "ruby", "-e", "print RUBY_VERSION"], cwd=root, text=True
+    )
     name = f"beacon-ruby-security-{uuid.uuid4().hex[:12]}"
     image = "otel/opentelemetry-collector-contrib@sha256:89107a3a8f4636a396927edf7025bb9614b8da2d92f4cc3f43109e8d115736e2"
     with tempfile.TemporaryDirectory(prefix="beacon-ruby-security-") as directory:
@@ -64,6 +67,7 @@ def main():
                             assert attrs["event.name"] == body["event_name"]
                             assert attrs["source"] == body["source"]
                             assert attrs["event_id"]
+                            assert attrs["language_version"] == ruby_version
                             if body["event_name"] == "beacon.security.finding":
                                 assert body["rule"] == "path_traversal"
                                 assert body["trace_id"] == record["traceId"]
