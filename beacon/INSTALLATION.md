@@ -1,8 +1,8 @@
-# Beacon Ruby v2.0.0 Source Installation
+# Beacon Ruby v2.1.0 Source Installation
 
-This guide targets v2.0.0. Verify its GitHub Release and checksums before installing.
+This guide targets v2.1.0. Verify its GitHub Release and checksums before installing.
 
-`v2.0.0` distributes the complete Beacon Ruby source snapshot through GitHub
+`v2.1.0` distributes the complete Beacon Ruby source snapshot through GitHub
 Releases. It preserves official OpenTelemetry Ruby Contrib gem identities and
 versions, with Core API, SDK, and exporter gems used as dependencies. It includes opt-in Security and experimental profiling gems as GitHub Release assets. This release
 does not publish a `beacon-ruby` gem, an executable agent, or a zero-code preload.
@@ -15,18 +15,18 @@ have not been qualified.
 ## Download and Verify
 
 Download the five assets from the
-[v2.0.0 GitHub Release](https://github.com/beacon-observability/beacon-ruby/releases/tag/v2.0.0)
+[v2.1.0 GitHub Release](https://github.com/beacon-observability/beacon-ruby/releases/tag/v2.1.0)
 into a new directory:
 
 ```sh
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v2.0.0/beacon-ruby-2.0.0-source.tar.gz
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v2.0.0/beacon-security-0.3.0.gem
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v2.0.0/beacon-profiling-0.1.1.gem
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v2.0.0/SOURCE.txt
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v2.0.0/SHA256SUMS
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v2.1.0/beacon-ruby-2.1.0-source.tar.gz
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v2.1.0/beacon-security-0.4.0.gem
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v2.1.0/beacon-profiling-0.1.1.gem
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v2.1.0/SOURCE.txt
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v2.1.0/SHA256SUMS
 sha256sum -c SHA256SUMS
-tar -xzf beacon-ruby-2.0.0-source.tar.gz
-cd beacon-ruby-2.0.0
+tar -xzf beacon-ruby-2.1.0-source.tar.gz
+cd beacon-ruby-2.1.0
 ```
 
 `SOURCE.txt` records the exact Beacon source commit and official upstream baseline.
@@ -35,8 +35,8 @@ downloaded dependencies. The Security gem is a separate checksum-verified asset.
 in the source repository. As an alternative to the archive, clone the fixed tag:
 
 ```sh
-git clone --branch v2.0.0 --single-branch https://github.com/beacon-observability/beacon-ruby.git beacon-ruby-2.0.0
-cd beacon-ruby-2.0.0
+git clone --branch v2.1.0 --single-branch https://github.com/beacon-observability/beacon-ruby.git beacon-ruby-2.1.0
+cd beacon-ruby-2.1.0
 ```
 
 ## Verify the Selected Instrumentation Path
@@ -64,7 +64,7 @@ the selected Net::HTTP path. Refer to the component documentation before adaptin
 it; the imported Rails and other framework integrations are not qualified by this
 release. Complete test results and limitations are in the
 [source import acceptance record](validation/README.md) and
-[v2.0.0 release notes](releases/2.0.0.md).
+[v2.1.0 release notes](releases/2.1.0.md).
 
 ## Enable Security
 
@@ -73,12 +73,12 @@ exporter configuration. The gem is distributed on GitHub, not RubyGems. From the
 directory containing the downloaded assets:
 
 ```sh
-gem install ./beacon-security-0.3.0.gem --no-document
+gem install ./beacon-security-0.4.0.gem --no-document
 ```
 
 The runtime dependencies come from RubyGems. Add the installed exact version to
 an application's Gemfile, or use the extracted source with
-`gem 'beacon-security', path: '/absolute/path/to/beacon-ruby-2.0.0/security'`.
+`gem 'beacon-security', path: '/absolute/path/to/beacon-ruby-2.1.0/security'`.
 Require the application's clients before `Beacon::Security.start`, and add
 `Beacon::Security::Middleware` inside its OTel Rack server-span middleware.
 Set `BEACON_SECURITY_ENABLED=true`; local diagnostic files remain disabled.
@@ -149,7 +149,7 @@ SIEM envelope or `message` wrapper. Fingerprint v1 and the inventory ID algorith
 are unchanged. Queueing and retries retain event time and identity. Record byte
 budgets and inventory partitioning use the final compact UTF-8 Body.
 
-Security 0.3.0 pins the compact Body profile. Body-only diagnostic files omit
+Security 0.4.0 pins the compact Body profile. Body-only diagnostic files omit
 native event time and occurrence identity. Upgrade consumers together with the
 gem; rollback to source v1.3.0 and Security 0.2.0 with its SIEM consumer.
 
