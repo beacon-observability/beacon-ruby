@@ -84,8 +84,8 @@ release process.
 
 After publication, download all release assets from the public release and verify
 `SHA256SUMS` again. Run acceptance from the downloaded archive, confirm that
-version-pinned documentation is publicly accessible, and update the product
-repository's [language index](https://github.com/beacon-observability/beacon/blob/main/docs/languages.md#ruby).
+version-pinned documentation is publicly accessible, and submit any affected
+bilingual guide updates to [Beacon Docs](https://github.com/beacon-observability/docs).
 The release record is authoritative for the published artifact scope.
 
 Publication of a Beacon gem on RubyGems requires a separate package identity, confirmed

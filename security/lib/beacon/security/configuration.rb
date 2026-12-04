@@ -5,7 +5,7 @@ module Beacon
     # Environment binding of the shared opt-in configuration contract.
     # Security and local files default to false; SBOM defaults to true.
     # Only case-insensitive true enables a boolean. Invalid refresh values use 300.
-    # @see https://github.com/beacon-observability/beacon-security-spec
+    # @see https://github.com/beacon-observability/beacon-spec
     class Configuration
       attr_reader :export_no_evidence, :enabled, :sbom_enabled, :local_output, :output, :evidence_file, :refresh_seconds
 

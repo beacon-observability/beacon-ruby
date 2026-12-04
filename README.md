@@ -10,7 +10,7 @@ See the [source installation guide](beacon/INSTALLATION.md),
 [Beacon development guide](beacon/README.md),
 [source baseline and synchronization process](beacon/UPSTREAM.md), and
 [release prerequisites](beacon/RELEASING.md). The product documentation is maintained
-in [Beacon](https://github.com/beacon-observability/beacon).
+in the [Beacon Ruby guide](https://beacon-observability.github.io/docs/ruby).
 
 The release provides a fixed source tag, source archive, source provenance, and
 SHA-256 checksums through GitHub Releases. It does not publish a Beacon Ruby gem or
