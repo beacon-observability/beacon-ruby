@@ -112,11 +112,14 @@ Rejected windows are dropped, not replayed. Slow or failed receivers do not stop
 sampling. This is a pprof bridge, not the OTLP Profiles signal; a traces endpoint
 cannot receive these payloads. See [acceptance](ACCEPTANCE.md) for validated scope.
 
-The exporter maps `OTEL_SERVICE_NAME` (overriding resource `service.name`),
-`service.version`, `deployment.environment.name` (falling back to
-`deployment.environment`) and `host.name` to `service`, `version`, `env` and `host`.
-It also sends Ruby engine/version and profiler version. Only these allowlisted
-resource attributes are exported. Commas and newlines in tag values are replaced.
+The multipart uploader sends nonempty `service.name`, `deployment.environment.name`,
+and `service.version` values in `event.json.tags_profiler`. A nonempty
+`OTEL_SERVICE_NAME` takes precedence over resource `service.name`.
+Receivers group the three keys under `service`, `env`, and `service_version`
+respectively. The top-level event `version` remains the upload protocol version.
+See the [Beacon Profiling service identity contract](https://github.com/beacon-observability/beacon-spec/blob/main/spec/profiling-service-identity.md).
+The uploader also sends the host, Ruby engine and version, and profiler version.
+Commas in tag values become underscores, and line breaks become spaces.
 
 Exception samples include a thread ID and, if the application has loaded the
 OpenTelemetry API and has an active valid span, `trace id` and `span id` labels.
