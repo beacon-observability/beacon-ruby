@@ -4,7 +4,7 @@ An opt-in runtime observation gem for Linux CRuby 3.3+, developed independently 
 upstream OpenTelemetry instrumentation. Beacon Ruby v2.1.0 distributes the separate `beacon-security-0.4.0.gem`
 GitHub asset; it is not published on RubyGems. Beacon Ruby v1.0.0 does not include it.
 
-The implementation pins [Beacon Security specification](https://github.com/beacon-observability/beacon-security-spec)
+The implementation pins [Beacon Security specification](https://github.com/beacon-observability/beacon-spec/blob/main/SECURITY-SPEC.md)
 commit `e6cc821991b8e7ae5ac73937fe36dee3a197f868`, emits **schema v2**, and implements
 **fingerprint v1**. The same versions are recorded in the packaged
 [contract.json](contract.json) and Ruby constants. All four pinned fingerprint
