@@ -31,6 +31,9 @@ module Beacon
         @condition = ConditionVariable.new
         @stopped = false
         @last_observed = nil
+        @last_accepted = nil
+        @last_published_at = nil
+        @retry_publication = false
       end
 
       # A forked child must create its own identity and workers.
@@ -95,12 +98,13 @@ module Beacon
 
       # Nonblocking bounded handoff; full queues drop new records without replay.
       def emit(event)
-        return unless enabled?
-        return if event['event_name'] == 'beacon.security.finding' && event.dig('attack_evidence', 'status') == 'no_evidence' && !@configuration.export_no_evidence
+        return false unless enabled?
+        return false if event['event_name'] == 'beacon.security.finding' && event.dig('attack_evidence', 'status') == 'no_evidence' && !@configuration.export_no_evidence
 
         @queue.push(event, true)
+        true
       rescue ThreadError, ClosedQueueError
-        nil
+        false
       end
 
       # Wait at most one second for preceding Security records, not backend receipt.
@@ -140,18 +144,27 @@ module Beacon
         return unless enabled? && @configuration.sbom_enabled
 
         @inventory_mutex.synchronize do
+          collection_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           timing = process_timing
           return if Gem.loaded_specs.size > MAX_DEPENDENCIES
 
           dependencies = Gem.loaded_specs.values.map { |spec| { 'name' => spec.name, 'version' => spec.version.to_s } }.sort_by { |dep| dep['name'] }
           return if dependencies.size > MAX_DEPENDENCIES
 
+          return if !@retry_publication && dependencies == @last_accepted && collection_time - @last_published_at < @configuration.resend_seconds
+
           now = Time.now.utc
           now = @last_observed + Rational(1, 1_000_000_000) if @last_observed && now <= @last_observed
           @last_observed = now
           base = envelope('beacon.security.sbom.inventory', 'beacon_security_sbom').merge(timing).merge('observed_at' => now.iso8601(9))
           parts = inventory_parts(base, dependencies)
-          parts.each { |event| emit(event) }
+          @retry_publication = true
+          accepted = parts.map { |event| emit(event) }.all?
+          if accepted
+            @last_accepted = dependencies
+            @last_published_at = collection_time
+            @retry_publication = false
+          end
         end
       rescue StandardError
         nil
