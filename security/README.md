@@ -73,6 +73,7 @@ request their observation calls have no effect.
 | `BEACON_SECURITY_EXPORT_NO_EVIDENCE_ENABLED` | `false` | Include findings classified as `no_evidence`; other statuses stay eligible. |
 | `BEACON_SECURITY_SBOM_ENABLED` | `true` | Collect dependencies while Security is enabled. |
 | `BEACON_SECURITY_SBOM_REFRESH_SECONDS` | `300` | Delay after each collection finishes; positive integer. Invalid/zero values use 300. |
+| `BEACON_SECURITY_SBOM_RESEND_INTERVAL_SECONDS` | `1800` | Minimum elapsed time before resending an unchanged inventory. Invalid values use 1800. |
 | `BEACON_SECURITY_LOCAL_OUTPUT_ENABLED` | `false` | Opt in to diagnostic files. |
 | `BEACON_SECURITY_OUTPUT` | `beacon-security-output` | Directory for the last emitted JSON record per source and instance. |
 | `BEACON_SECURITY_EVIDENCE_FILE` | unset | Optional JSONL findings file, only when local output is enabled. |
@@ -141,8 +142,12 @@ OpenTelemetry resources.
 
 ## Runtime dependencies
 
-Security asynchronously publishes `beacon.security.sbom.inventory` immediately,
-then serially after each configured delay even when dependencies are unchanged.
+Security collects dependencies asynchronously at startup and then after each
+configured delay. It publishes the first valid inventory, dependency changes,
+and unchanged inventories when the resend interval is due or after a previous
+part failed to enter the local export queue. Set the resend interval equal to
+the collection delay to publish after every successful collection. Consumers
+assessing freshness should allow for the resend interval and normal collection delay.
 It observes `Gem.loaded_specs`: activated Ruby gems, not every build dependency,
 required file, native library or reachable component. Entries contain real names
 and versions; no synthetic artifact hashes are emitted. Scans exceeding 10,000
