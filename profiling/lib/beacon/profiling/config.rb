@@ -63,11 +63,14 @@ module Beacon
           end
         end
         resource = pairs(env['OTEL_RESOURCE_ATTRIBUTES'], '=')
+        service = env['OTEL_SERVICE_NAME']
+        service = resource['service.name'] if service.nil? || service.empty?
+        identity = { 'service.name' => service,
+                     'service.version' => resource['service.version'],
+                     'deployment.environment.name' => resource['deployment.environment.name'] }
         @tags = { 'language' => 'ruby', 'runtime' => RUBY_ENGINE, 'runtime_version' => RUBY_VERSION,
-                  'profiler_version' => '0.1.1', 'host' => resource.fetch('host.name', Socket.gethostname),
-                  'service' => env.fetch('OTEL_SERVICE_NAME', resource.fetch('service.name', 'unknown_service:ruby')),
-                  'version' => resource['service.version'],
-                  'env' => resource['deployment.environment.name'] || resource['deployment.environment'] }.compact
+                  'profiler_version' => '0.1.1', 'host' => resource.fetch('host.name', Socket.gethostname) }
+        @tags.merge!(identity.reject { |_, value| value.nil? || value.empty? })
       end
 
       private

@@ -1,8 +1,8 @@
 # Profiling development acceptance
 
 Verified on 2026-11-12 using CRuby 3.3.12, StackProf 0.2.28, Linux x86-64,
-Go 1.26.4 pprof and local DataKit 2.17.1. This is an experimental source gem,
-not a published release or a complete runtime/performance qualification.
+Go 1.26.4 pprof and a local HTTP profiling receiver. This exercise covers the
+experimental source gem and the cases listed below.
 
 ## Implementation and provenance
 
@@ -58,7 +58,7 @@ Scoped Ruby lint, source checks, Markdown and spelling checks passed. The full
 installed Chrome exceeded a two-minute link-check budget. Unrelated baseline
 files were not modified.
 
-## Complete-window DataKit verification
+## Complete-window HTTP upload verification
 
 Run the synthetic heap/GVL workload from `profiling/`:
 
