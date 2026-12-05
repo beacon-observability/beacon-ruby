@@ -56,7 +56,7 @@ The harness requires Python 3 and Docker. It pins the Collector image digest,
 starts temporary local HTTP and OTLP endpoints, and verifies service identity and
 root/client span correlation in the Collector's output. It removes the temporary
 servers, container, and trace output after the check. It uses synthetic test
-traffic, not a production application or DataKit.
+traffic.
 
 Applications integrate the OpenTelemetry gems explicitly and initialize the SDK
 after loading their required libraries. The smoke-check setup demonstrates only
@@ -126,8 +126,8 @@ export OTEL_SERVICE_NAME=my-ruby-service
 bundle exec ruby -rbeacon/profiling/auto app.rb
 ```
 
-This preload enables profiling only; trace SDK setup remains explicit. DataKit
-must have its profiling input enabled. Uploads combine observed sample types into
+This preload enables profiling, and trace SDK setup remains explicit. Enable
+multipart pprof ingestion on the HTTP receiver. Uploads combine sample types into
 one pprof profile per 60-second window. Shutdown flushes a shorter tail with its
 actual duration. CPU and allocation sampling share slices within each window;
 wall, heap and GVL collection run alongside them. Heap bytes estimate sampled

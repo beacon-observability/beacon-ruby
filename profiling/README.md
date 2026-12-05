@@ -17,7 +17,7 @@ and run `bundle install`:
 gem 'beacon-profiling', path: '/absolute/path/to/beacon-ruby/profiling'
 ```
 
-Enable profiling and upload to local DataKit:
+Enable profiling and send profiles to a local HTTP receiver.
 
 ```sh
 export OTEL_PROFILING_ENABLED=true
@@ -31,9 +31,8 @@ bundle exec ruby -rbeacon/profiling/auto app.rb
 
 Alternatively, initialize explicitly with `require 'beacon/profiling'` followed by
 `Beacon::Profiling.start`. A disabled preload does not load the native sampler.
-With profiling enabled, HTTP export defaults to local DataKit unless a file path
-or another exporter is selected. This differs from the initial implementation,
-which silently wrote files when no upload URL was configured.
+With profiling enabled, HTTP export defaults to
+`http://127.0.0.1:9529/profiling/v1/input` unless a file path or another exporter is selected.
 
 Enable additional collectors as needed:
 
@@ -91,19 +90,16 @@ Credentials, response bodies and URLs are never logged.
 
 ## Export compatibility
 
-`http` selects the existing DataKit-compatible multipart/pprof uploader.
-The legacy `datakit` and `pprof_http` names remain accepted. `otlp` is reserved
-for a future OTLP Profiles implementation and is currently unsupported.
-The endpoint and other settings are unchanged.
+`http` selects the multipart pprof uploader. `pprof_http` remains an alias.
+`otlp` is reserved for a future OTLP Profiles implementation.
 
 Uploads use a multipart `auto` attachment named `auto.pprof` plus an `event` part
 named `event.json`, with `language=ruby`, `family=ruby`, timestamps and resource
-tags. The legacy `profiler=ddtrace` value identifies the compatible DK multipart
-protocol. A single HTTP record contains the observed sample types for the complete
+tags. The multipart protocol uses the legacy `profiler=ddtrace` value.
+A single HTTP record contains the observed sample types for the complete
 export window, enabling type selection in the same profile detail. Local file
 export retains separate files for each collection slice, with that slice's actual
-start time and duration rather than the full export window. The layout
-matches the Ruby fixture in DataKit's profile input. Sample types are `cpu-time`,
+start time and duration. Sample types are `cpu-time`,
 `wall-time` (nanoseconds), `alloc-samples` and `exception-samples` (counts), plus
 unweighted `samples` counts. Files are gzip-compressed pprof protobuf.
 
@@ -146,7 +142,7 @@ native StackProf CPU/wall/allocation samples do not carry trace correlation.
 | `OTEL_PROFILING_MEMORY_IGNORE_PROFILER`      | `true`                                     | Excludes native samples whose stacks include profiler implementation frames.                                  |
 | `OTEL_PROFILING_MAX_FRAMES`                  | `64`                                       | Exported stack depth, 1–512. Native capture depth is unchanged.                                               |
 | `OTEL_PROFILING_INCLUDE_TRACE_CONTEXT`       | `true`                                     | Exception trace/span labels; `false` disables them.                                                           |
-| `OTEL_PROFILING_EXPORTER`                    | Automatic                                  | `http` / `pprof_http` (legacy alias: `datakit`), `pprof` / `file`, or `none`.                                 |
+| `OTEL_PROFILING_EXPORTER`                    | Automatic                                  | `http` / `pprof_http`, `pprof` / `file`, or `none`.                                                           |
 | `OTEL_PROFILING_PPROF_UPLOAD_URL`            | `http://127.0.0.1:9529/profiling/v1/input` | HTTP(S) destination.                                                                                          |
 | `OTEL_PROFILING_ENDPOINT`                    | Same local URL                             | Endpoint alias; explicit upload URL takes precedence.                                                         |
 | `OTEL_PROFILING_PPROF_HEADERS`               | Empty                                      | Comma-separated `name:value` headers; values may be percent encoded.                                          |
