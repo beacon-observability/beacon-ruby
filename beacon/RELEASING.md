@@ -37,7 +37,7 @@ The v1.2.1 target updates the profiling gem to `0.1.1` while Security remains
 Run from the repository root, using a new output directory outside the source tree:
 
 ```sh
-beacon_release_version=1.3.0
+beacon_release_version=1.3.1
 beacon_release_commit=$(git rev-parse HEAD)
 beacon_release_dir=../beacon-ruby-release-${beacon_release_version}
 mkdir "$beacon_release_dir"

@@ -69,7 +69,7 @@ module Beacon
                      'service.version' => resource['service.version'],
                      'deployment.environment.name' => resource['deployment.environment.name'] }
         @tags = { 'language' => 'ruby', 'runtime' => RUBY_ENGINE, 'runtime_version' => RUBY_VERSION,
-                  'profiler_version' => '0.1.1', 'host' => resource.fetch('host.name', Socket.gethostname) }
+                  'profiler_version' => '0.1.2', 'host' => resource.fetch('host.name', Socket.gethostname) }
         @tags.merge!(identity.reject { |_, value| value.nil? || value.empty? })
       end
 

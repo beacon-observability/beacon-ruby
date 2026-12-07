@@ -6,10 +6,10 @@ This source tree prepares v1.2.1; download commands apply after publication.
 
 ## Install and start
 
-Install the checksum-verified `beacon-profiling-0.1.1.gem` from the
+Install the checksum-verified `beacon-profiling-0.1.2.gem` from the
 [v1.2.1 release](https://github.com/beacon-observability/beacon-ruby/releases/tag/v1.2.1)
-with `gem install ./beacon-profiling-0.1.1.gem --no-document`, then add
-`gem 'beacon-profiling', '= 0.1.1'` to the application's Gemfile. CRuby development
+with `gem install ./beacon-profiling-0.1.2.gem --no-document`, then add
+`gem 'beacon-profiling', '= 0.1.2'` to the application's Gemfile. CRuby development
 headers and a C11 compiler are required. Alternatively use the released source
 and run `bundle install`:
 

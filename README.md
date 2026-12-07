@@ -5,8 +5,8 @@ downstream repository starts from the complete official OpenTelemetry Ruby Contr
 `opentelemetry-instrumentation-all/v0.99.0`. Official OpenTelemetry Ruby Core gems
 provide the API, SDK, and exporters as dependencies.
 
-See the [source installation guide](beacon/INSTALLATION.md),
-[v1.0.0 release notes](beacon/releases/1.0.0.md),
+See the [v1.3.1 source installation guide](beacon/INSTALLATION.md),
+[v1.3.1 release notes](beacon/releases/1.3.1.md),
 [Beacon development guide](beacon/README.md),
 [source baseline and synchronization process](beacon/UPSTREAM.md), and
 [release prerequisites](beacon/RELEASING.md). The product documentation is maintained
