@@ -1,0 +1,42 @@
+{
+  "package": {
+    "sha256": "960bfb6369ffe2097b2868108a15bc9dbd94b4c48b1feb3d09c0e2d857943792",
+    "bytes": 49664,
+    "base_commit": "469f7d36a124e3e3695c553be4d9fdfcbd3c116c",
+    "spec_commit": "32f53856e702a7fa215f8f8a0bbca2c246a93c4f"
+  },
+  "query_start": "2026-12-08T16:11:30.757+08:00",
+  "query_end": "2026-12-08T16:21:30.757+08:00",
+  "application_checks": [
+    {
+      "transport": "http",
+      "service": "ruby-wire-http-1796717991",
+      "instance_id": "d2ca20c4-9688-43e2-9218-c9d8c243ef1a",
+      "finding_event_id": "5f259244-6357-40e3-a528-bd98ff020c45",
+      "trace_id": "edbf76fcbb0f4801e485582ffee87ada",
+      "sink_span_id": "112c57f4e41fed09",
+      "finding_time_ns": 1796717991884816678,
+      "collection_id": "760b5389-88ca-4800-a185-7fc0af6e137c",
+      "sbom_event_id": "323572cf-36a2-4b77-b449-e1b699d33444",
+      "component_count": 43,
+      "snapshot_hash": "95908018096ef368d94dcff7d9f353bb507282caf298b03917cc88029507af7a",
+      "checks": "exact finding fields/types/int64 time, context, two Trace spans/parent chain, full dependency multiset/hash, collection/event identities",
+      "result": "passed"
+    },
+    {
+      "transport": "grpc",
+      "service": "ruby-wire-grpc-1796717991",
+      "instance_id": "cef87c81-a195-4242-9e53-311a4b81a785",
+      "finding_event_id": "a2240e41-8eef-42bb-8daf-cbf437f06149",
+      "trace_id": "da47ad1c26d30eb29640f97c5cb4ddb7",
+      "sink_span_id": "8c4e67c1841a0ea0",
+      "finding_time_ns": 1796717992031131284,
+      "collection_id": "ff0f108d-cba6-4983-865f-2d84fe5a2b2a",
+      "sbom_event_id": "81df990a-908c-4c52-b200-a6ddded5e596",
+      "component_count": 44,
+      "snapshot_hash": "cfe41eeb9a818a5b0a084fbdf7e9b5e803a8bc1cecf64eae7f2f4cde48dbeb82",
+      "checks": "exact finding fields/types/int64 time, context, two Trace spans/parent chain, full dependency multiset/hash, collection/event identities",
+      "result": "passed"
+    }
+  ]
+}

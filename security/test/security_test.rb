@@ -6,7 +6,7 @@ require 'open3'
 class SecurityTest < Minitest::Test
   def setup
     @logger = MemoryLogger.new
-    @runtime = Beacon::Security::Runtime.new(configuration: Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_SBOM_ENABLED' => 'false'), logger: @logger,
+    @runtime = Beacon::Security::Runtime.new(configuration: Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_SBOM_ENABLED' => 'false'), diagnostics: @logger,
                                              resource: { 'service.name' => 'orders' }).start
   end
 
@@ -62,7 +62,7 @@ class SecurityTest < Minitest::Test
   end
 
   def test_disabled_middleware_preserves_application_result
-    runtime = Beacon::Security::Runtime.new(logger: @logger, configuration: Beacon::Security::Configuration.new({}))
+    runtime = Beacon::Security::Runtime.new(diagnostics: @logger, configuration: Beacon::Security::Configuration.new({}))
     result = [201, {}, []]
     assert_same result, Beacon::Security::Middleware.new(->(_env) { result }, runtime: runtime).call({})
     assert_empty @logger.events
@@ -95,6 +95,39 @@ class SecurityTest < Minitest::Test
     output, error, status = Open3.capture3(RbConfig.ruby, '-Ilib', '-e', program)
     assert_predicate status, :success?, error
     assert_equal "true\n", output
+  end
+
+  def test_removed_logger_interface_has_migration_guidance
+    error = assert_raises(ArgumentError) { Beacon::Security::Runtime.new(logger: @logger) }
+    assert_includes error.message, 'BEACON_SECURITY_EXPORTER_MODE'
+  end
+
+  def test_nested_request_restores_outer_context_even_on_error
+    outer = nil
+    inner = Beacon::Security::Middleware.new(lambda { |_env|
+      refute_same outer, Beacon::Security.current_request
+      raise ArgumentError, 'original'
+    }, runtime: @runtime)
+    app = Beacon::Security::Middleware.new(lambda { |_env|
+      outer = Beacon::Security.current_request
+      assert_raises(ArgumentError) { inner.call(Rack::MockRequest.env_for('/?x=inner')) }
+      assert_same outer, Beacon::Security.current_request
+      [200, {}, []]
+    }, runtime: @runtime)
+    app.call(Rack::MockRequest.env_for('/?x=outer'))
+    assert_nil Beacon::Security.current_request
+  end
+
+  def test_unsupported_collection_runtime_stays_disabled
+    type = Class.new(Beacon::Security::Runtime) do
+      def supported?
+        false
+      end
+    end
+    runtime = type.new(configuration: Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true')).start
+    refute_predicate runtime, :enabled?
+    assert_empty runtime.instance_variable_get(:@exporters)
+    assert runtime.shutdown
   end
 
   private
