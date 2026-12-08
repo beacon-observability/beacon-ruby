@@ -4,7 +4,6 @@ require 'json'
 require 'securerandom'
 require 'time'
 require 'opentelemetry-api'
-require 'opentelemetry-logs-api'
 require_relative 'security/version'
 require_relative 'security/configuration'
 require_relative 'security/fingerprint'
@@ -24,6 +23,7 @@ module Beacon
       # @return [Runtime]
       def start(**)
         @runtime&.shutdown
+        Thread.current[CONTEXT_KEY] = nil
         @runtime = Runtime.new(**)
         Hooks.install if @runtime.enabled?
         @runtime.start

@@ -2,57 +2,73 @@
 
 require 'etc'
 require 'fileutils'
+require_relative 'exporter'
 module Beacon
   module Security
-    # Owns a process-local serial inventory worker, but never owns OTel shutdown.
+    # Process-local collection and independent remote/diagnostic delivery lifecycles.
     class Runtime
       MAX_EVENT_BYTES = 65_536
       MAX_DEPENDENCIES = 10_000
-      attr_reader :application_id, :instance_id
+      attr_reader :application_id, :instance_id, :stats
 
-      # @param configuration [Configuration] environment binding
-      # @param logger [OpenTelemetry::Logs::Logger, nil] injected OTel logger
-      # @param resource [Hash, nil] same resource attributes used by the host SDK
-      def initialize(configuration: Configuration.new, logger: nil, resource: nil)
+      # @param configuration [Configuration] independent Security settings
+      # @param resource [Hash, OpenTelemetry::SDK::Resources::Resource, nil] host Resource
+      # @param diagnostics [#write, nil] explicit local diagnostic sink, receives retained v2 events
+      # @param logger [Object] removed Logs injection; explicit use fails with migration guidance
+      def initialize(configuration: Configuration.new, resource: nil, diagnostics: nil, logger: nil)
+        raise ArgumentError, 'Security logger: was removed; configure BEACON_SECURITY_EXPORTER_MODE and ENDPOINT, or use diagnostics: with #write(event)' if logger
+
+        @supported = supported?
         @configuration = configuration
         @pid = Process.pid
         @instance_id = SecureRandom.uuid
-        @logger = logger || OpenTelemetry::Internal.logger_provider.logger(name: 'io.beacon.security', version: VERSION)
-        resource ||= if OpenTelemetry.tracer_provider.respond_to?(:resource)
-                       OpenTelemetry.tracer_provider.resource.attribute_enumerator.to_h
-                     else
-                       {}
-                     end
+        @diagnostics = diagnostics
+        resource ||= OpenTelemetry.tracer_provider.respond_to?(:resource) ? OpenTelemetry.tracer_provider.resource : {}
+        resource = resource.attribute_enumerator.to_h if resource.respond_to?(:attribute_enumerator)
         @resource = resource.dup
-        @application_id = Fingerprint.application_id(resource)
+        @application_id = Fingerprint.application_id(@resource)
         @mutex = Mutex.new
         @inventory_mutex = Mutex.new
         @queue = SizedQueue.new(1024)
         @condition = ConditionVariable.new
         @stopped = false
+        @stats = Stats.new
+        @configuration.errors.each { @stats.add(:exporter, :configuration_error) }
         @last_observed = nil
         @last_accepted = nil
         @last_published_at = nil
         @retry_publication = false
+        @exporters = {}
+        return unless @supported && @configuration.enabled
+
+        begin
+          require_relative 'wire'
+          context = Wire.context(@resource)
+          %i[findings sbom].each { |signal| @exporters[signal] = Exporter.new(signal, configuration, context, @stats) }
+        rescue LoadError, StandardError
+          @stats.add(:exporter, :configuration_error)
+        end
       end
 
-      # A forked child must create its own identity and workers.
+      # Runtime hooks are supported on Linux CRuby 3.3+; codecs are independently packaged.
+      def supported?
+        RUBY_ENGINE == 'ruby' && RUBY_PLATFORM.include?('linux') && Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.3')
+      end
+
+      # Never take an inherited lock or reuse parent channels after fork.
       def enabled?
-        @configuration.enabled && @pid == Process.pid && !@stopped
+        @configuration.enabled && @supported && @pid == Process.pid && !@stopped
       end
 
-      # Launch only the workers allowed by the opt-in configuration.
+      # Start once per process, after optional clients and host providers are configured.
       def start
         return self unless enabled?
         return self if @export_worker&.alive?
 
+        @exporters.each_value(&:start)
         @export_worker = Thread.new do
           while (item = @queue.pop)
-            if item.is_a?(Queue)
-              item << true
-            else
-              deliver(item)
-            end
+            item.is_a?(Queue) ? item.push(true) : deliver(item)
           end
         end
         return self unless @configuration.sbom_enabled
@@ -70,73 +86,115 @@ module Beacon
         self
       end
 
-      # Bounded join; a broken host logger cannot indefinitely block shutdown.
-      def shutdown
+      # One caller deadline covers all workers. False means some worker did not finish.
+      # @param timeout [Numeric] maximum seconds, shared by all signals
+      # @return [Boolean] whether every worker stopped within the budget
+      def shutdown(timeout: 1) # rubocop:disable Naming/PredicateMethod -- Preserve the existing lifecycle API.
+        return true if @pid != Process.pid
+
+        deadline = Transport::Operation.now + timeout
         @mutex.synchronize do
           @stopped = true
           @condition.broadcast
         end
         @queue.close
-        @worker&.join(1) unless @worker == Thread.current
-        @export_worker&.join(1) unless @export_worker == Thread.current
-        nil
+        # Signals drain concurrently. Cancellation and loss accounting happen even
+        # when another signal consumed the remaining caller budget.
+        results = @exporters.values.map { |exporter| exporter.shutdown(deadline) }
+        [@worker, @export_worker].compact.each { |worker| worker.join([deadline - Transport::Operation.now, 0].max) unless worker == Thread.current }
+        results.all? && [@worker, @export_worker].compact.none?(&:alive?)
       end
 
-      # Internal adapter entry point; metadata must describe code, never values.
+      # Internal adapter entry point; metadata describes code, never values.
       def observe(rule, value, **sink)
-        request = Security.current_request
-        request&.observe(rule, value, **sink) if enabled?
+        Security.current_request&.observe(rule, value, **sink) if enabled?
       rescue StandardError
         nil
       end
 
-      # Shared wire identity for both supported v2 event families.
+      # Local v2 diagnostic envelope; wire version is independently beacon.security.v1.
       def envelope(name, source)
         { 'schema_version' => SCHEMA_VERSION, 'event_name' => name, 'source' => source,
           'instance_id' => @instance_id, 'observed_at' => Time.now.utc.iso8601(9) }
       end
 
-      # Nonblocking bounded handoff; full queues drop new records without replay.
+      # Nonblocking admission to separate bounded signal queues and local diagnostics.
       def emit(event)
         return false unless enabled?
-        return false if event['event_name'] == 'beacon.security.finding' && event.dig('attack_evidence', 'status') == 'no_evidence' && !@configuration.export_no_evidence
 
-        @queue.push(event, true)
-        true
-      rescue ThreadError, ClosedQueueError
-        false
-      end
+        finding = event['event_name'] == 'beacon.security.finding'
+        assessment = event.fetch('attack_evidence', { 'status' => 'unknown', 'reason' => 'analysis_unavailable' }) if finding
+        if finding
+          unless assessment.is_a?(Hash) && %w[unknown no_evidence suspected].include?(assessment['status'])
+            @stats.add(:findings, :invalid_event)
+            return false
+          end
+          return false if assessment['status'] == 'no_evidence' && !@configuration.export_no_evidence
+        end
+        signal = finding ? :findings : :sbom
+        exporter = @exporters[signal]
+        failed = @configuration.failed?(signal) || (@configuration.endpoint(signal) && !exporter&.active?)
+        return true unless @configuration.local_output || @diagnostics || exporter&.active? || failed
 
-      # Wait at most one second for preceding Security records, not backend receipt.
-      def force_flush
-        barrier = Queue.new
-        @queue.push(barrier, true)
-        barrier.pop(timeout: 1) == true
-      rescue ThreadError, ClosedQueueError
-        false
-      end
+        # Take an immutable occurrence snapshot; callers may clear request-local state.
+        event = JSON.parse(JSON.generate(event))
+        event['attack_evidence'] = assessment.dup if finding
+        accepted = local_admission(event)
+        if failed
+          @stats.add(signal, :configuration_error)
+          return false
+        end
+        return accepted unless exporter&.active?
 
-      # Serialize only on the worker and isolate host logger/filesystem failures.
-      def deliver(event)
-        json = JSON.generate(event)
-        if wire_bytes(event) > MAX_EVENT_BYTES && event['event_name'] == 'beacon.security.finding'
+        message = finding ? Wire.finding(event) : Wire.snapshot(event)
+        if finding && exporter.bytes([message]) > [MAX_EVENT_BYTES, @configuration.limits['batch.max_bytes']].min
           event = event.except('sources', 'propagation', 'ranges', 'stack')
           event.merge!('evidence_sampled' => false, 'evidence_sample_reason' => 'record_byte_limit', 'truncated' => true, 'truncation_reason' => 'record_byte_limit')
-          json = JSON.generate(event)
+          message = Wire.finding(event)
+          if exporter.bytes([message]) > [MAX_EVENT_BYTES, @configuration.limits['batch.max_bytes']].min
+            @stats.add(:findings, :oversized)
+            return false
+          end
         end
-        bound = LogRecord.bind(event)
-        json = bound['body']
+        exporter.enqueue(message) && accepted
+      rescue StandardError
+        @stats.add(finding ? :findings : :sbom, :invalid_event)
+        false
+      end
+
+      # True means preceding remote admissions received valid acceptance and local work drained.
+      # @param timeout [Numeric] one shared monotonic caller budget in seconds
+      # @return [Boolean] receipt by the receiver, never backend indexing or durable delivery
+      def force_flush(timeout: 1)
+        return false if @pid != Process.pid
+
+        deadline = Transport::Operation.now + timeout
+        results = @exporters.values.map { |exporter| exporter.force_flush(deadline) }
+        barrier = Queue.new
+        @queue.push(barrier, true)
+        remaining = deadline - Transport::Operation.now
+        results.all? && remaining.positive? && barrier.pop(timeout: remaining) == true
+      rescue ThreadError, ClosedQueueError
+        false
+      end
+
+      # Local output does not depend on remote success and never calls an OTel logger.
+      def deliver(event)
+        if LogRecord.bind(event)['body'].bytesize > MAX_EVENT_BYTES && event['event_name'] == 'beacon.security.finding'
+          event = event.except('sources', 'propagation', 'ranges', 'stack')
+          event.merge!('evidence_sampled' => false, 'evidence_sample_reason' => 'record_byte_limit', 'truncated' => true, 'truncation_reason' => 'record_byte_limit')
+        end
+        json = LogRecord.bind(event.except('collection_id', 'event_id', 'snapshot_hash'))['body']
         return if json.bytesize > MAX_EVENT_BYTES
 
-        @logger.on_emit(severity_number: 9, severity_text: 'INFO', body: json, event_name: event['event_name'],
-                        attributes: { 'event.name' => event['event_name'] }.merge(bound['attributes']),
-                        trace_id: event['trace_id'] && [event['trace_id']].pack('H*'),
-                        span_id: event['span_id']&.then { |id| [id].pack('H*') },
-                        trace_flags: event['trace_flags'],
-                        timestamp: Time.iso8601(event.fetch('observed_at')))
-        write_diagnostics(json, event) if @configuration.local_output
+        begin
+          write_diagnostics(json, event) if @configuration.local_output
+        rescue StandardError
+          @stats.add(:diagnostics, :write_error)
+        end
+        @diagnostics&.write(event)
       rescue StandardError
-        nil
+        @stats.add(:diagnostics, :write_error)
       end
 
       # Failed scans emit nothing. Successful empty scans are valid replacements.
@@ -144,13 +202,12 @@ module Beacon
         return unless enabled? && @configuration.sbom_enabled
 
         @inventory_mutex.synchronize do
-          collection_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          collection_time = Transport::Operation.now
           timing = process_timing
           return if Gem.loaded_specs.size > MAX_DEPENDENCIES
 
           dependencies = Gem.loaded_specs.values.map { |spec| { 'name' => spec.name, 'version' => spec.version.to_s } }.sort_by { |dep| dep['name'] }
           return if dependencies.size > MAX_DEPENDENCIES
-
           return if !@retry_publication && dependencies == @last_accepted && collection_time - @last_published_at < @configuration.resend_seconds
 
           now = Time.now.utc
@@ -167,42 +224,62 @@ module Beacon
           end
         end
       rescue StandardError
-        nil
+        @stats.add(:sbom, :collection_error)
       end
 
       private
 
+      def local_admission(event)
+        return true unless @configuration.local_output || @diagnostics
+
+        @queue.push(event, true)
+        true
+      rescue ThreadError, ClosedQueueError
+        @stats.add(:diagnostics, :queue_full)
+        false
+      end
+
       def process_timing
         # Linux kernel process start ticks, independent of gem/framework initialization.
-        ticks = File.read('/proc/self/stat').rpartition(') ').last.split[19].to_i
-        boot_now = Process.clock_gettime(Process::CLOCK_BOOTTIME)
-        uptime = boot_now - ticks.fdiv(Etc.sysconf(Etc::SC_CLK_TCK))
-        @started_at ||= (Time.now.utc - uptime).iso8601(9)
-        { 'started_at' => @started_at, 'uptime_ms' => [(uptime * 1000).to_i, 0].max }
+        ticks = Integer(File.read('/proc/self/stat').rpartition(') ').last.split.fetch(19), 10)
+        boot_now = Process.clock_gettime(Process::CLOCK_BOOTTIME, :nanosecond)
+        uptime_ns = boot_now - Rational(ticks * 1_000_000_000, Etc.sysconf(Etc::SC_CLK_TCK))
+        @started_at ||= (Time.now.utc - (uptime_ns / 1_000_000_000)).iso8601(9)
+        { 'started_at' => @started_at, 'uptime_ms' => [(uptime_ns / 1_000_000).to_i, 0].max }
       end
 
       def inventory_parts(base, dependencies)
-        whole = base.merge('dependencies' => dependencies)
-        return [whole] if wire_bytes(whole) <= MAX_EVENT_BYTES
+        base = base.merge('collection_id' => SecureRandom.uuid, 'snapshot_hash' => Wire.snapshot_hash(dependencies))
+        whole = base.merge('event_id' => SecureRandom.uuid, 'dependencies' => dependencies)
+        return [whole] if wire_bytes(whole) <= inventory_budget
 
         groups = [[]]
         dependencies.each do |dependency|
-          trial = base.merge('dependencies' => groups.last + [dependency], 'part_index' => MAX_DEPENDENCIES, 'part_count' => MAX_DEPENDENCIES)
-          if wire_bytes(trial) > MAX_EVENT_BYTES
+          trial = whole.merge('dependencies' => groups.last + [dependency], 'part_index' => MAX_DEPENDENCIES, 'part_count' => MAX_DEPENDENCIES + 1)
+          if wire_bytes(trial) > inventory_budget
             raise RangeError, 'dependency exceeds record budget' if groups.last.empty?
 
             groups << []
           end
           groups.last << dependency
         end
-        parts = groups.each_with_index.map { |group, index| base.merge('dependencies' => group, 'part_index' => index, 'part_count' => groups.size) }
-        raise RangeError, 'dependency exceeds record budget' if parts.any? { |part| wire_bytes(part) > MAX_EVENT_BYTES }
+        parts = groups.each_with_index.map { |group, index| base.merge('event_id' => SecureRandom.uuid, 'dependencies' => group, 'part_index' => index, 'part_count' => groups.size) }
+        raise RangeError, 'dependency exceeds record budget' if parts.any? { |part| wire_bytes(part) > inventory_budget }
 
         parts
       end
 
+      def inventory_budget
+        [MAX_EVENT_BYTES, @configuration.limits&.fetch('batch.max_bytes', MAX_EVENT_BYTES) || MAX_EVENT_BYTES].min
+      end
+
       def wire_bytes(event)
-        LogRecord.bind(event)['body'].bytesize
+        exporter = @exporters[:sbom]
+        protobuf_size = exporter&.active? ? exporter.bytes([Wire.snapshot(event)]) : 0
+        # Diagnostics retain their existing independent compact-JSON byte budget.
+        return protobuf_size if exporter&.active? && !@configuration.local_output && !@diagnostics
+
+        [protobuf_size, LogRecord.bind(event.except('collection_id', 'event_id', 'snapshot_hash'))['body'].bytesize].max
       end
 
       def write_diagnostics(json, event)

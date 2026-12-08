@@ -2,6 +2,7 @@
 dirs:
   - .
 excludedDirs:
+  - security/test/fixtures/test-vectors/
   - helpers/sql-obfuscation/
   - instrumentation/dalli/
   - instrumentation/mongo/

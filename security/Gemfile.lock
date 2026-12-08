@@ -2,8 +2,9 @@ PATH
   remote: .
   specs:
     beacon-security (0.4.1)
+      google-protobuf (= 4.36.2)
+      grpc (= 1.86.0)
       opentelemetry-api (~> 1.7)
-      opentelemetry-logs-api (~> 0.7)
 
 GEM
   remote: https://rubygems.org/
@@ -19,6 +20,10 @@ GEM
       rake (~> 13.3)
     googleapis-common-protos-types (1.25.0)
       google-protobuf (~> 4.26)
+    grpc (1.86.0-x86_64-linux-gnu)
+      google-protobuf (>= 3.25, < 5.0)
+      googleapis-common-protos-types (~> 1.0)
+    grpc-tools (1.86.0)
     hana (1.3.7)
     json_schemer (2.5.0)
       bigdecimal
@@ -82,6 +87,7 @@ PLATFORMS
 DEPENDENCIES
   appraisal (~> 2.5)
   beacon-security!
+  grpc-tools (= 1.86.0)
   json_schemer (~> 2.0)
   minitest (~> 6.0)
   mysql2 (~> 0.5)
@@ -95,4 +101,4 @@ DEPENDENCIES
   yard (~> 0.9)
 
 BUNDLED WITH
-   2.5.22
+  4.0.3
