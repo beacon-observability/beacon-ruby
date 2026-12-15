@@ -67,7 +67,11 @@ class TransportTest < Minitest::Test
                  "#{base}Transfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n", "#{base}Transfer-Encoding: unknown\r\n\r\n",
                  "#{base}Content-Encoding: deflate\r\nContent-Length: 0\r\n\r\n", base + "X: #{'x' * 17_000}\r\n\r\n",
                  "#{base}Transfer-Encoding: chunked\r\n\r\n0;bad=\r\n\r\n", "#{base}Transfer-Encoding: chunked\r\n\r\nzz\r\n", "#{base}Transfer-Encoding: chunked\r\n\r\n1\r\nxBAD",
-                 "#{base}Transfer-Encoding: chunked\r\n\r\n0\r\nX: trailer\r\n\r\n"]
+                 "#{base}Transfer-Encoding: chunked\r\n\r\n0\r\nContent-Length: 0\r\n\r\n",
+                 "#{base}Transfer-Encoding: chunked\r\n\r\n0\r\nBad Field: x\r\n\r\n",
+                 "#{base}Transfer-Encoding: chunked\r\n\r\n0\r\n" + ("X: #{'x' * 1024}\r\n" * 17) + "\r\n",
+                 "HTTP/1.1 101 Switching Protocols\r\n\r\n#{base}Content-Length: 0\r\n\r\n",
+                 ("HTTP/1.1 103 Early Hints\r\n\r\n" * 9) + "#{base}Content-Length: 0\r\n\r\n"]
     [Zlib.gzip('x' * 1_048_577), Zlib.gzip('').byteslice(0...-1), "#{Zlib.gzip('')}trailing"].each do |body|
       responses << (base.b + "Content-Encoding: gzip\r\nContent-Length: #{body.bytesize}\r\n\r\n".b + body)
     end
@@ -77,9 +81,21 @@ class TransportTest < Minitest::Test
     end
   end
 
+  def test_skips_informational_responses_and_uses_final_status
+    hints = "HTTP/1.1 103 Early Hints\r\nLink: <a>\r\n\r\nHTTP/1.1 100 Continue\r\n\r\n"
+    peer = peer { |client, *_| client.write("#{hints}HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n") }
+    response, = http(peer).call(@request, Proto::ExportFindingsResponse, Operation.new(Operation.now + 1))
+    assert_instance_of Proto::ExportFindingsResponse, response
+
+    peer = peer { |client, *_| client.write("#{hints}HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nRetry-After: 2\r\n\r\n") }
+    error = assert_raises(Failure) { http(peer).call(@request, Proto::ExportFindingsResponse, Operation.new(Operation.now + 1)) }
+    assert error.retryable
+    assert_equal 2, error.retry_after
+  end
+
   def test_valid_chunked_gzip_and_close_delimited_responses
     body = Proto::ExportFindingsResponse.encode(Proto::ExportFindingsResponse.new(partial_success: Proto::PartialSuccess.new))
-    ["Transfer-Encoding: chunked\r\n\r\n#{body.bytesize.to_s(16)};abc=token;note=\"a;b\"\r\n#{body}\r\n0;done\r\n\r\n",
+    ["Transfer-Encoding: chunked\r\n\r\n#{body.bytesize.to_s(16)};abc=token;note=\"a;b\"\r\n#{body}\r\n0;done\r\nServer-Timing: db;dur=12\r\nX-Info: 1\r\n\r\n",
      "Content-Encoding: gzip\r\nContent-Length: #{Zlib.gzip(body).bytesize}\r\n\r\n".b + Zlib.gzip(body), "\r\n#{body}"].each do |suffix|
       peer = peer { |client, *_| client.write("HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\n".b + suffix) }
       response, = http(peer).call(@request, Proto::ExportFindingsResponse, Operation.new(Operation.now + 1))

@@ -16,6 +16,9 @@ module Beacon
       class HTTP
         MAX_RESPONSE_BYTES = 1_048_576
         MAX_HEADER_BYTES = 16_384
+        MAX_INFORMATIONAL = 8
+        RESPONSE_FIELDS = %w[content-length transfer-encoding content-type content-encoding retry-after].freeze
+        FORBIDDEN_TRAILERS = (RESPONSE_FIELDS + %w[host connection trailer upgrade]).freeze
 
         # @param configuration [Configuration] validated independent settings
         # @param endpoint [URI::HTTP] complete signal URL
@@ -126,31 +129,45 @@ module Beacon
           perform(io, operation) { io.read_nonblock(8192, exception: false) }
         end
 
+        def read_fields(io, operation, buffer, remaining)
+          loop do
+            raw = line(io, operation, buffer)
+            remaining -= raw.bytesize + 2
+            raise Failure if remaining.negative?
+            return remaining if raw.empty?
+
+            key, value = raw.split(':', 2)
+            raise Failure unless /\A#{TOKEN}+\z/.match?(key) && value && /\A[\x09\x20-\x7e\x80-\xff]*\z/n.match?(value)
+
+            yield key.downcase, value.strip
+          end
+        end
+
+        def read_headers(io, operation, buffer)
+          remaining = MAX_HEADER_BYTES
+          (MAX_INFORMATIONAL + 1).times do
+            status_line = line(io, operation, buffer)
+            remaining -= status_line.bytesize + 2
+            match = %r{\AHTTP/1\.[01] ([1-5][0-9]{2})(?: [\x20-\x7e]*)?\z}.match(status_line)
+            raise Failure unless match && !remaining.negative?
+
+            status = match[1].to_i
+            headers = {}
+            remaining = read_fields(io, operation, buffer, remaining) do |key, value|
+              next unless RESPONSE_FIELDS.include?(key)
+              raise Failure if headers.key?(key)
+
+              headers[key] = value
+            end
+            return [status, headers] if status >= 200
+            raise Failure if status == 101 || headers.key?('content-length') || headers.key?('transfer-encoding')
+          end
+          raise Failure
+        end
+
         def read_response(io, operation)
           buffer = ''.b
-          until buffer.include?("\r\n\r\n")
-            chunk = read_more(io, operation)
-            raise EOFError unless chunk
-
-            buffer << chunk
-            raise Failure if (buffer.index("\r\n\r\n") || buffer.bytesize) > MAX_HEADER_BYTES
-          end
-          header, buffer = buffer.split("\r\n\r\n", 2)
-          lines = header.split("\r\n")
-          match = %r{\AHTTP/1\.[01] ([1-5][0-9]{2})(?: [\x20-\x7e]*)?\z}.match(lines.shift)
-          raise Failure unless match
-
-          headers = {}
-          lines.each do |line|
-            key, value = line.split(':', 2)
-            raise Failure unless /\A[!#$%&'*+.^_`|~0-9A-Za-z-]+\z/.match?(key) && value && /\A[\x09\x20-\x7e]*\z/.match?(value)
-
-            key = key.downcase
-            next unless %w[content-length transfer-encoding content-type content-encoding retry-after].include?(key)
-            raise Failure if headers.key?(key)
-
-            headers[key] = value.strip
-          end
+          status, headers = read_headers(io, operation, buffer)
           raise Failure if headers.key?('content-length') && headers.key?('transfer-encoding')
 
           if headers['transfer-encoding']
@@ -171,7 +188,7 @@ module Beacon
           end
           raise Failure if body.bytesize > MAX_RESPONSE_BYTES
 
-          [match[1].to_i, headers, body]
+          [status, headers, body]
         end
 
         def exact(io, operation, buffer, size)
@@ -185,14 +202,17 @@ module Beacon
         end
 
         def line(io, operation, buffer)
-          until buffer.include?("\r\n")
+          until (offset = buffer.index("\r\n"))
+            raise Failure if buffer.bytesize > MAX_HEADER_BYTES
+
             chunk = read_more(io, operation)
             raise EOFError unless chunk
 
             buffer << chunk
-            raise Failure if buffer.bytesize > MAX_HEADER_BYTES
           end
-          buffer.slice!(0, buffer.index("\r\n") + 2).delete_suffix("\r\n")
+          raise Failure if offset > MAX_HEADER_BYTES
+
+          buffer.slice!(0, offset + 2).delete_suffix("\r\n")
         end
 
         TOKEN = /[!#$%&'*+.^_`|~0-9A-Za-z-]+/
@@ -209,8 +229,10 @@ module Beacon
             raise Failure if result.bytesize + size > MAX_RESPONSE_BYTES
 
             if size.zero?
-              # No transport-changing trailers are accepted by this unary binding.
-              raise Failure unless line(io, operation, buffer).empty?
+              # Validate and discard trailers. They cannot change framing or retry decisions.
+              read_fields(io, operation, buffer, MAX_HEADER_BYTES) do |key, _|
+                raise Failure if FORBIDDEN_TRAILERS.include?(key)
+              end
 
               return result
             end
