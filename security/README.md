@@ -3,7 +3,7 @@
 Opt-in, bounded runtime observations for Linux CRuby 3.3+. Findings are approximate
 source-to-sink correlations, **not confirmed vulnerabilities or successful attacks**.
 
-This development source migrates Security to **`beacon.security.v1`** using
+Security 0.4.2 migrates to **`beacon.security.v1`** using
 [spec commit `32f53856e702a7fa215f8f8a0bbca2c246a93c4f`](https://github.com/beacon-observability/beacon-spec/tree/32f53856e702a7fa215f8f8a0bbca2c246a93c4f).
 The wire profile is `beacon-security-proto-v1`; fingerprint v1 is unchanged.
 Retained local JSON uses schema v2 and `beacon-security-log-body-v1` independently.
@@ -11,9 +11,7 @@ Retained local JSON uses schema v2 and `beacon-security-log-body-v1` independent
 exact source, vectors, generated code and generation tools.
 
 **Beacon Ruby v1.3.1's released `beacon-security-0.4.1.gem` still uses Logs.**
-A gem built from this branch has the same development version number but different
-contents. Do not use the old release asset to validate these new settings. This
-change does not publish a release or enable legacy Logs dual writing.
+Use 0.4.2 for Security Wire v1. There is no legacy Logs dual writing.
 
 ## Install and start
 
@@ -211,7 +209,7 @@ bundle exec rake test
 bundle exec appraisal install
 bundle exec appraisal rake test
 bundle exec rake yard
-mkdir -p pkg && gem build beacon-security.gemspec --output pkg/beacon-security-0.4.1.gem
+mkdir -p pkg && gem build beacon-security.gemspec --output pkg/beacon-security-0.4.2.gem
 bundle exec ruby script/install_smoke.rb
 ```
 
