@@ -7,7 +7,7 @@ class BudgetsTest < Minitest::Test
   def setup
     @logger = MemoryLogger.new
     @config = Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_SBOM_ENABLED' => 'false')
-    @runtime = Beacon::Security::Runtime.new(configuration: @config, logger: @logger).start
+    @runtime = Beacon::Security::Runtime.new(configuration: @config, diagnostics: @logger).start
   end
 
   def teardown
@@ -31,11 +31,11 @@ class BudgetsTest < Minitest::Test
 
   def test_exporter_failure_does_not_change_host_result
     logger = Object.new
-    def logger.on_emit(**)
+    def logger.write(*)
       raise IOError, 'offline'
     end
     @runtime.shutdown
-    @runtime = Beacon::Security::Runtime.new(configuration: @config, logger: logger).start
+    @runtime = Beacon::Security::Runtime.new(configuration: @config, diagnostics: logger).start
     result = [202, {}, []]
     app = lambda { |_env|
       @runtime.observe('sql_injection', 'secret', function: 'DB.query', role: 'sql_template')
@@ -43,6 +43,15 @@ class BudgetsTest < Minitest::Test
     }
     assert_same result, Beacon::Security::Middleware.new(app, runtime: @runtime).call(Rack::MockRequest.env_for('/?x=secret'))
     assert @runtime.force_flush
+  end
+
+  def test_remote_byte_limit_does_not_prevent_local_inventory
+    @runtime.shutdown
+    config = Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_EXPORTER_BATCH_MAX_BYTES' => '128')
+    @runtime = Beacon::Security::Runtime.new(configuration: config, diagnostics: @logger)
+    @runtime.collect_inventory
+    assert_equal 1, @runtime.instance_variable_get(:@queue).size
+    assert_equal 0, @runtime.stats.snapshot[%i[sbom collection_error]]
   end
 
   def test_inventory_multipart_fits_budget_and_preserves_all_dependencies
@@ -53,10 +62,10 @@ class BudgetsTest < Minitest::Test
     assert_equal(dependencies, parts.flat_map { |part| part['dependencies'] })
     schema = JSONSchemer.schema(JSON.parse(File.read(File.join(__dir__, 'fixtures/beacon-security-event-v2.schema.json'))))
     parts.each_with_index do |part, index|
-      assert_operator Beacon::Security::LogRecord.bind(part)['body'].bytesize, :<=, 65_536
+      assert_operator Beacon::Security::LogRecord.bind(part.except('collection_id', 'event_id', 'snapshot_hash'))['body'].bytesize, :<=, 65_536
       assert_equal index, part['part_index']
       assert_equal parts.size, part['part_count']
-      assert schema.valid?(part)
+      assert schema.valid?(part.except('collection_id', 'event_id', 'snapshot_hash'))
     end
   end
 
@@ -67,7 +76,7 @@ class BudgetsTest < Minitest::Test
       config = Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_SBOM_ENABLED' => 'false',
                                                    'BEACON_SECURITY_LOCAL_OUTPUT_ENABLED' => 'true', 'BEACON_SECURITY_OUTPUT' => output, 'BEACON_SECURITY_EVIDENCE_FILE' => evidence)
       @runtime.shutdown
-      @runtime = Beacon::Security::Runtime.new(configuration: config, logger: @logger).start
+      @runtime = Beacon::Security::Runtime.new(configuration: config, diagnostics: @logger).start
       app = lambda { |_env|
         @runtime.observe('sql_injection', 'private-local', function: 'DB.query', role: 'sql_template')
         [200, {}, []]
@@ -83,14 +92,15 @@ class BudgetsTest < Minitest::Test
   def test_unchanged_periodic_inventory_republishes_and_shutdown_stops_worker
     @runtime.shutdown
     config = Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_SBOM_REFRESH_SECONDS' => '1',
-                                                'BEACON_SECURITY_SBOM_RESEND_INTERVAL_SECONDS' => '1')
+                                                 'BEACON_SECURITY_SBOM_RESEND_INTERVAL_SECONDS' => '1')
     signal = Queue.new
     logger = @logger
-    logger.define_singleton_method(:on_emit) do |**record|
-      @records << record
+    logger.singleton_class.alias_method(:write_original, :write)
+    logger.define_singleton_method(:write) do |event|
+      write_original(event)
       signal << true
     end
-    @runtime = Beacon::Security::Runtime.new(configuration: config, logger: logger).start
+    @runtime = Beacon::Security::Runtime.new(configuration: config, diagnostics: logger).start
     assert signal.pop(timeout: 3)
     assert signal.pop(timeout: 3)
     @runtime.shutdown
@@ -104,9 +114,9 @@ class BudgetsTest < Minitest::Test
   def test_inventory_retries_rejected_admission_then_skips_unchanged_lists
     @runtime.shutdown
     config = Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true')
-    @runtime = Beacon::Security::Runtime.new(configuration: config, logger: @logger)
+    @runtime = Beacon::Security::Runtime.new(configuration: config, diagnostics: @logger)
     sent = []
-    @runtime.define_singleton_method(:emit) do |event|
+    @runtime.define_singleton_method(:local_admission) do |event|
       sent << event
       sent.length > 1
     end
@@ -120,12 +130,12 @@ class BudgetsTest < Minitest::Test
     entered = Queue.new
     release = Queue.new
     logger = Object.new
-    logger.define_singleton_method(:on_emit) do |**_record|
+    logger.define_singleton_method(:write) do |_event|
       entered << true
       release.pop
     end
     @runtime.shutdown
-    @runtime = Beacon::Security::Runtime.new(configuration: @config, logger: logger).start
+    @runtime = Beacon::Security::Runtime.new(configuration: @config, diagnostics: logger).start
     event = @runtime.envelope('beacon.security.sbom.inventory', 'beacon_security_sbom').merge('dependencies' => [], 'started_at' => Time.now.utc.iso8601, 'uptime_ms' => 0)
     @runtime.emit(event)
     assert entered.pop(timeout: 1)

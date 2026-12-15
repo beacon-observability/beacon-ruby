@@ -17,8 +17,10 @@ class MemoryLogger
     @records = []
   end
 
-  def on_emit(**record)
-    @records << record
+  def write(event)
+    event = event.except('collection_id', 'event_id', 'snapshot_hash')
+    bound = Beacon::Security::LogRecord.bind(event)
+    @records << { body: bound['body'], timestamp: Time.iso8601(event['observed_at']), attributes: bound['attributes'] }
   end
 
   def events

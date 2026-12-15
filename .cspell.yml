@@ -9,6 +9,8 @@ import:
   - "@cspell/dict-people-names/cspell-ext.json"
   - "@cspell/dict-redis/cspell-ext.json"
 ignorePaths:
+  - "security/lib/beacon/security/proto/**"
+  - "security/test/fixtures/test-vectors/**"
   - ".git"
   - "bin"
   - "*.proto"

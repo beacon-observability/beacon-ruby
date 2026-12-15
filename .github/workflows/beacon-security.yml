@@ -40,9 +40,19 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
           working-directory: security
+      - run: bundle exec ruby script/generate.rb --check
       - run: bundle exec rake test
         env:
           BEACON_TEST_PG_PORT: ${{ job.services.postgres.ports[5432] }}
           BEACON_TEST_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
       - run: bundle exec rake yard
-      - run: gem build beacon-security.gemspec
+      - run: bundle exec appraisal install
+      - run: bundle exec appraisal rake test
+        env:
+          BEACON_TEST_PG_PORT: ${{ job.services.postgres.ports[5432] }}
+          BEACON_TEST_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+      - run: mkdir -p pkg && gem build beacon-security.gemspec --output pkg/beacon-security-0.4.1.gem
+      - run: bundle exec ruby script/install_smoke.rb
+        env:
+          BEACON_TEST_PG_PORT: ${{ job.services.postgres.ports[5432] }}
+          BEACON_TEST_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}

@@ -1,94 +1,119 @@
-# Security source acceptance
+# Security wire development acceptance
 
-Local verification on 2026-11-04 used Ubuntu 24.04 x86_64, isolated CRuby 3.3.12 and
-Bundler 2.5.22 at `/home/liurui/.local/share/beacon-ruby/ruby-3.3.12/bin`.
-This is source-development evidence, not a published Beacon Ruby release.
+This record supersedes the legacy Logs transport acceptance for this development
+branch. It does not describe the released Beacon Ruby v1.3.1 asset or publish a
+new gem version. The protocol pin is
+`32f53856e702a7fa215f8f8a0bbca2c246a93c4f`; wire profile
+`beacon-security-proto-v1`, local JSON schema v2, fingerprint v1.
 
-## Contract and runtime tests
+## Implemented and exercised
 
-The pinned specification commit, schema version and fingerprint version appear
-in [contract.json](contract.json). Tests use copies of that commit's v2 JSON
-Schema and all four fingerprint vectors. Ruby's JSON parser rejects lone Unicode
-surrogate escapes; the vector reader replaces those escapes with U+FFFD before
-parsing, and a separate test exercises malformed UTF-16 input normalization.
+Local Linux x86_64 verification used isolated CRuby 3.3.10, 3.4.7 and 4.0.0.
+The same pinned native protobuf 4.36.2 and grpc 1.86.0 gems loaded and executed on
+all three versions. The minimum Ruby declaration remains 3.3; other operating
+systems and JRuby have no runtime collection claim.
 
-The current suite has 22 tests and 133 assertions with no failures, errors or
-skips; a clean coverage run measured 95.48% line coverage. The suite and its
-`current` Appraisal both pass with PostgreSQL 16.15 and
-MySQL 8.4 in disposable loopback-only Docker containers. Database tests establish
-that actual bound parameters do not become SQL template findings, while actual
-request input embedded in templates does. Additional checks cover real File,
-Kernel and Net::HTTP calls, method visibility, exceptions, request deduplication,
-fiber/thread isolation, API-only startup without the Logs SDK, OTel scope/resource
-and trace mapping, exporter failure, queue saturation, source/sink budgets,
-inventory schema, multipart completeness and byte limits, diagnostic permissions,
-and repeated unchanged periodic inventories.
+The generated bindings use grpc-tools 1.86.0 / `protoc 35.1`. Source/vector hashes,
+generated hashes and tool versions are packaged in [provenance](proto/provenance.json).
+Regeneration succeeds without an adjacent language/spec checkout; a deliberate
+generated-code mutation fails the drift test. The installed gem contains its
+bindings and proto sources and does not run/download a compiler at startup.
 
-Run the commands from [README](README.md). PostgreSQL/MySQL ports are discovered
-with `docker port`; they are never taken from existing application databases.
-Local MySQL compilation used Ubuntu's `libmariadb-dev`, `libmariadb-dev-compat`
-and `libmariadb3` packages extracted to `/tmp/beacon-ruby-mariadb/root`, without
-changing global library paths. The installed gem needs
-`MARIADB_PLUGIN_DIR=/tmp/beacon-ruby-mariadb/root/usr/lib/x86_64-linux-gnu/libmariadb3/plugin`
-for that temporary client installation. A normal system development package
-installation does not need this override. `Gemfile.lock` pins the tested graph.
+The test suite discovers all 33 request vectors, 11 positive and 5 invalid hash
+inputs, 5 PartialSuccess vectors and 10 semantic receiver scenarios. Tests separate
+proto3 parsing from semantic validity, check generated presence/oneof APIs,
+integer time, required empty messages, typed Resource values and empty array slots,
+Unicode, additive unknown fields, optional zero values and all four fingerprint
+vectors. The test-only semantic receiver checks every scenario step from fresh
+state, including duplicates, conflicts, incomplete collections, full hash and empty
+replacement. It has bounded assemblies and expiry; no receiver storage ships in
+the runtime gem.
 
-## Collector and package
+Real HTTP/gRPC peers exercise both event families, compression, metadata, routes,
+independent endpoints, TLS server verification and client authentication using a
+leaf/intermediate chain. Tests cover partial retries without accepted-item replay,
+413 splitting versus gRPC quota, bounded batches, queue saturation and suspected
+priority, malformed/truncated/oversized ACKs, gzip, slow headers, TLS handshake,
+absolute deadlines, cancelled DNS with no late request, backoff cancellation,
+independent signals, shared shutdown budget, once-only loss accounting, and fork
+restart without inherited locks. PostgreSQL 16.15 and MySQL 8.4.13 run actual
+queries; no database test is silently treated as passed when skipped.
 
-`python3 test/collector_smoke.py` passed against the cached Collector Contrib
-0.135.0 image pinned by digest in the harness. The actual receiver obtained a
-finding and dependency inventories over OTLP HTTP/protobuf. The check verifies
-service resource identity, Security scope, INFO severity, event/source attributes,
-schema version, native/body trace correlation and absence of raw file input.
-Initial and explicit collections may both publish an inventory, as required by
-the periodic-publication contract.
+`bundle exec rake test`, the current Appraisal, YARD generation and gem build were
+run locally. The expanded suite has 67 tests and over 2000 assertions with zero failures,
+errors or skips; coverage exceeds 95%, above the 85% gate. CI repeats source tests,
+regeneration, Appraisal and isolated installed-package smoke on 3.3/3.4/4.0. A CI
+matrix declaration is not itself evidence that a remote run passed.
 
-`gem build beacon-security.gemspec` succeeds. The gem was installed into a new
-temporary gem home, resolved without a source path, and passed the same Collector
-check. The packaged contract and Ruby version constants expose provenance. YARD
-documentation generation succeeds. Temporary Collector containers and output are
-removed by the harness even on failure.
+The installed-package smoke creates a clean GEM_HOME, installs the built gem and
+only required runtime/Rack/SDK/database dependencies, and asserts no Logs SDK or
+Logs exporter is present. It executes Rack observations, correlated Trace,
+Security HTTP and gRPC, SBOM, PostgreSQL and MySQL. HTTP mode asserts grpc native
+code is not loaded. Source and installed tests preserve local permissions and
+format, original exceptions/kwargs/block results, and nested/fiber request context.
 
-## Performance evidence
+## Dependencies and measured overhead
 
-The reproducible `bundle exec ruby test/benchmark.rb` benchmark uses 10,000
-requests per run and the median of three runs. Observed microseconds per request
-on this host:
+The local development gem is approximately 48 KiB. Security and its runtime dependency closure occupy approximately 88.7 MB on disk,
+including about 59.3 MB of native library files. The complete isolated smoke
+installation is approximately 109 MB, including Rack, SDK and both database
+clients; about 61 MB is native library files. This is the complete on-disk install,
+including gem caches and native code for supplied Ruby ABIs, not resident memory
+or Security-only incremental size. The graph shares protobuf with compatible
+host OTLP exporters. No second protobuf runtime is vendored. grpc's native client
+is installed for the required gRPC capability but loaded only for that mode.
+The generator is a development dependency only.
 
-| Path                                         | Microseconds/request |
-| -------------------------------------------- | -------------------: |
-| Plain Rack lambda                            |                0.534 |
-| Security middleware disabled                 |                0.593 |
-| Enabled, one query source, no sensitive call |               21.858 |
-| Enabled, one matching SQL observation        |              240.335 |
+Using the existing 10,000-request benchmark, median of three timed runs on the
+same CRuby 3.3.10 host, with a separate allocation-count pass:
 
-The enabled matching case includes code-location lookup, fingerprinting, event
-construction and the asynchronous producer queue with a no-op OTel provider.
-Queue saturation may drop records; these timings are not delivery throughput,
-a production overhead guarantee, end-to-end exporter benchmarks, or validation
-of large source sets. Production capacity must account for application call
-frequency, the documented budgets, and configured OTel queues/exporters.
+| Path                   | Baseline µs/request | New µs/request | Baseline allocations | New allocations |
+| ---------------------- | ------------------: | -------------: | -------------------: | --------------: |
+| Plain Rack lambda      |               0.090 |          0.094 |                3.000 |           3.000 |
+| Disabled middleware    |               0.115 |          0.121 |                3.000 |           3.000 |
+| Enabled, no sink       |               3.937 |          3.950 |               33.005 |          33.005 |
+| Enabled, matching sink |              27.704 |         21.536 |              193.427 |         171.016 |
 
-## Repository checks
+Baseline source is `469f7d36a124e3e3695c553be4d9fdfcbd3c116c`. The new default
+remote mode is none; the baseline enqueues to a no-op Logs API. The reduction in
+the matching case includes avoiding that no-op export path. These measurements
+are not remote throughput or a production latency guarantee. Nine fresh-process
+require measurements had medians 29.139 ms baseline and 40.798 ms new. The extra
+startup time includes standard socket/OpenSSL transport infrastructure; no grpc
+native code is loaded for HTTP. Startup/platform/native loading remain observable
+costs despite the disabled hot path keeping its allocation count.
 
-From the repository root, the full check passes with the same local-link and
-browser setup used by the existing source-import acceptance:
+## Real DataKit and center evidence
 
-```sh
-PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome lsconfig='-c .github/.linkspector-local_check.yml' bundle exec npm run check
-```
+See the [read-only owl report](../owl-reports/security-wire-2026-12-08.md) and its
+[focused evidence](../owl-reports/security-wire-evidence.json). Both transports
+reached local DataKit 2.20.0_iss-3465-new-proto (`f0282b8b9c`) and the `otel`
+workspace. Exact finding IDs, original nanosecond times, typed attributes,
+invocation span and parent chain were matched. Complete SBOM lists, including duplicates, counts,
+collection/event IDs and hashes were verified separately. Initial empty queries
+were retried after indexing; partial/index-missing results were not accepted as
+negative evidence. The report records the absolute time window and queries.
 
-This covers Ruby lint/format/source checks, Markdown, JSON, spelling and the
-repository's minimal link smoke check. All relative links in the new documentation
-were separately resolved on disk. This does not certify every external URL.
-No upstream instrumentation sources or changelogs were modified.
-Suggested conventional commit: `feat: add opt-in Ruby security telemetry`.
+All 33 real-receiver cases and 10 response scenarios were exercised for both
+transports. The receiver still accepts and stores absent/invalid snapshot hashes.
+Equal-timestamp collection metadata can remain on an earlier collection in backend
+queries. Producer validation and local semantic tests remain strict. **Full
+receiver/backend certification remains incomplete**, including per-step backend
+scenario verification; these external gaps are not fixed by this Ruby PR.
 
-## Limits
+## Repository checks and remaining scope
 
-Only Linux CRuby 3.3.12 was executed locally. The scoped CI workflow requests
-3.3/3.4/4.0 runs; unexecuted CI is not evidence for those versions. JRuby, Rails,
-other operating systems, alternative clients, sanitizer/attack analysis,
-complete SBOM coverage, backend ingestion and DataKit acceptance remain outside
-this evidence. All observations are approximate with unknown attack evidence.
-The v1.0.0 source-release acceptance record is unchanged.
+Ruby lint/format/source checks and Prettier pass. The repository-wide
+`npm run check` is blocked by an existing MD041 heading error in unchanged
+`beacon/releases/2.1.0.md`. Root spelling also reports three pre-existing words in
+unchanged release/profiling files. Immutable imported vectors and generated binary
+descriptor strings are excluded narrowly from rewriting/spelling/link checks;
+their bytes remain covered by provenance and regeneration checks.
+
+This evidence does not establish production transport performance, exhaustive
+malformed HTTP/2 frame handling, every OS resolver failure, full Profiling/Logs/
+Metrics combination testing on all runtimes, or a published release. Ruby's native
+gRPC library owns HTTP/2 framing/status/decompression; the adapter bounds decoded
+message size and rejects transport/parse failures. Full external-link certification
+and all receiver/backend acceptance items must remain open. No CHANGELOG or
+unrelated instrumentation is modified.

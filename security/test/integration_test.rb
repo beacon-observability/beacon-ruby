@@ -12,7 +12,7 @@ require 'opentelemetry/sdk/logs'
 class IntegrationTest < Minitest::Test
   def setup
     @logger = MemoryLogger.new
-    @runtime = Beacon::Security.start(configuration: Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_SBOM_ENABLED' => 'false'), logger: @logger)
+    @runtime = Beacon::Security.start(configuration: Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_SBOM_ENABLED' => 'false'), diagnostics: @logger)
   end
 
   def teardown
@@ -98,15 +98,12 @@ class IntegrationTest < Minitest::Test
     worker&.kill
   end
 
-  def test_real_otel_logger_mapping_and_trace_context
+  def test_resource_and_invocation_trace_context_do_not_use_a_logs_provider
     resource = OpenTelemetry::SDK::Resources::Resource.create('service.name' => 'security-test', 'service.namespace' => 'test')
-    provider = OpenTelemetry::SDK::Logs::LoggerProvider.new(resource: resource)
-    exporter = OpenTelemetry::SDK::Logs::Export::InMemoryLogRecordExporter.new
-    provider.add_log_record_processor(OpenTelemetry::SDK::Logs::Export::SimpleLogRecordProcessor.new(exporter))
     @runtime.shutdown
-    @runtime = Beacon::Security::Runtime.new(logger: provider.logger(name: 'io.beacon.security', version: Beacon::Security::VERSION),
+    @runtime = Beacon::Security::Runtime.new(diagnostics: @logger,
                                              configuration: Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_SBOM_ENABLED' => 'false'),
-                                             resource: resource.attribute_enumerator.to_h).start
+                                             resource: resource).start
     traces = OpenTelemetry::SDK::Trace::TracerProvider.new
     tracer = traces.tracer('test')
     tracer.in_span('server', kind: :server) do |server|
@@ -120,29 +117,17 @@ class IntegrationTest < Minitest::Test
         end
         [200, {}, []]
       end
-      record = exporter.emitted_log_records.first
-      envelope = JSON.parse(record.body)
-      event = envelope
-      assert_equal event['instance_id'], envelope['instance_id']
-      assert_equal event['span_id'], record.span_id.unpack1('H*')
-      assert_equal server.context.hex_trace_id, event['trace_id']
-      refute_equal server.context.hex_span_id, event['span_id']
-      refute event.key?('server_span_id')
-      refute event.key?('current_span_id')
-      assert_equal 9, record.severity_number
-      assert_equal 'INFO', record.severity_text
-      assert_equal event['event_name'], record.event_name
-      assert_equal event['source'], record.attributes['source']
-      assert_equal 'io.beacon.security', record.instrumentation_scope.name
-      assert_equal 'security-test', record.resource.attribute_enumerator.to_h['service.name']
-      evidence = exporter.emitted_log_records.map { |entry| JSON.parse(entry.body) }
-      assert_equal 3, evidence.size
-      assert_equal server.context.hex_span_id, evidence[1]['span_id']
-      refute evidence[2].key?('span_id')
-      refute evidence[2].key?('trace_id')
+      events = @logger.events
+      assert_equal 3, events.size
+      first = Beacon::Security::Wire.finding(events.first)
+      assert_equal server.context.hex_trace_id, first.trace.trace_id
+      refute_equal server.context.hex_span_id, first.trace.span_id
+      assert_equal server.context.hex_span_id, events[1]['span_id']
+      refute events[2].key?('span_id')
+      refute events[2].key?('trace_id')
+      assert_equal 'security-test', @runtime.instance_variable_get(:@exporters)[:findings].context.resource.attributes.find { |entry| entry.key == 'service.name' }.value.string_value
     end
   ensure
-    provider&.shutdown
     traces&.shutdown
   end
 

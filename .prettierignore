@@ -8,3 +8,6 @@ security/test/fixtures/beacon-security-siem-v1.schema.json
 security/test/fixtures/spec/
 security/test/fixtures/beacon-security-log-body-v1.schema.json
 security/test/fixtures/beacon-security-log-record-v1.schema.json
+
+security/test/fixtures/test-vectors/
+security/proto/

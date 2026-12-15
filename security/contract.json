@@ -1,10 +1,14 @@
 {
   "repository": "https://github.com/beacon-observability/beacon-spec",
-  "commit": "0037f5dbf0a71b85dc4596bf35fb0487117eea80",
+  "commit": "32f53856e702a7fa215f8f8a0bbca2c246a93c4f",
   "schema_version": 2,
   "fingerprint_version": 1,
-  "output_profile": "beacon-security-log-body-v1",
+  "output_profile": "beacon-security-proto-v1",
   "schema_sha256": "e8051b48413c3a430dc2f0ea8cd4e24414bb58a6b082b2786602d98a82ab02e7",
   "siem_schema_sha256": "d7a27e59bd740cb4671ec4f24d3c5c3d2277020dec6a66bff42e58115bf9d34f",
-  "log_body_schema_sha256": "5a46ed5600234f54a81d682b1a413ffacbcc0b1b4580f70a76d608f080b187ec"
+  "log_body_schema_sha256": "5a46ed5600234f54a81d682b1a413ffacbcc0b1b4580f70a76d608f080b187ec",
+  "local_output_profile": "beacon-security-log-body-v1",
+  "schema_version_note": "schema_version applies only to retained local v2 JSON; wire package is beacon.security.v1",
+  "wire_provenance": "proto/provenance.json",
+  "wire_manifest_sha256": "c57f7474fb399ca2535e9a974550c007bf4ce19f33e79998ef8465debd5b0120"
 }
