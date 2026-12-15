@@ -19,6 +19,13 @@ bilingual documentation update to `beacon-docs` through a PR.
 The v1.2.1 target updates the profiling gem to `0.1.1` while Security remains
 `0.1.0`. Keep component versions distinct from the source snapshot version.
 
+For v1.3.2, build Security 0.4.2 from the committed archive. Compare the
+packaged profiling files against the verified v1.3.1 gem and reuse unchanged
+0.1.2. Include both gems in the checksums and assets. Run the Security Wire
+HTTP and gRPC tests and isolated installation with both databases. The live
+probe requires a compatible receiver. Record any gaps separately from the
+Net::HTTP trace Collector check and historical Logs evidence.
+
 ## Prepare and Validate
 
 1. Start from a clean downstream branch containing the reviewed upstream baseline.
@@ -37,7 +44,7 @@ The v1.2.1 target updates the profiling gem to `0.1.1` while Security remains
 Run from the repository root, using a new output directory outside the source tree:
 
 ```sh
-beacon_release_version=1.3.1
+beacon_release_version=1.3.2
 beacon_release_commit=$(git rev-parse HEAD)
 beacon_release_dir=../beacon-ruby-release-${beacon_release_version}
 mkdir "$beacon_release_dir"

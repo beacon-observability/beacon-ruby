@@ -5,8 +5,8 @@ Beacon Ruby starts from the complete official
 source and Git history. This is an independent downstream repository, not a GitHub
 fork. The source repository is
 [beacon-observability/beacon-ruby](https://github.com/beacon-observability/beacon-ruby).
-This source tree targets `v1.3.1` (Security gem `0.4.1`, profiling gem `0.1.2`). See the [source installation guide](INSTALLATION.md)
-and [release notes](releases/1.3.1.md) for the fixed release scope and limitations.
+This source tree targets `v1.3.2` (Security gem `0.4.2`, profiling gem `0.1.2`). See the [source installation guide](INSTALLATION.md)
+and [release notes](releases/1.3.2.md) for the fixed release scope and limitations.
 
 The selected maintenance model preserves instrumentation sources so that future
 Beacon changes can be made and reviewed in their native modules without losing
@@ -90,15 +90,9 @@ The source tree now includes an experimental, opt-in [profiling gem](../profilin
 with CPU, wall, allocation and exception sampling, pprof files, and HTTP multipart export. It is not part
 of the trace SDK or a general zero-code launcher.
 
-## Current Security log binding
+## Security Wire v1
 
-Current source pins Security specification
-`e6cc821991b8e7ae5ac73937fe36dee3a197f868` and output profile
-`beacon-security-log-body-v1`. Each OTel LogRecord Body is compact single-line v2
-JSON. Only `observed_at` and `occurrence_id` move out of Body: event time uses the
-native timestamp, and occurrence identity uses log attribute `event_id`.
-`source` stays in Body and attributes. All remaining fields retain their original
-paths; there is no SIEM envelope or `message` wrapper. Inventory IDs are computed
-from the original logical event before compaction. Retransmissions retain time
-and identity. Body byte budgets and multipart planning use the final UTF-8 JSON.
-This source change does not establish acceptance for previously published releases.
+Security 0.4.2 sends findings and SBOM snapshots over HTTP or gRPC using
+`beacon-security-proto-v1`. Remote export defaults to `none`. See the
+[migration guide](INSTALLATION.md#security-output-migration) and
+[protocol pin and configuration](../security/README.md).

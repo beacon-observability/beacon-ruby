@@ -1,32 +1,30 @@
-# Beacon Ruby v1.3.1 Source Installation
+# Beacon Ruby v1.3.2 Source Installation
 
-This guide targets v1.3.1. Verify its GitHub Release and checksums before installing.
+This guide targets v1.3.2. Verify its GitHub Release and checksums before installing.
 
-`v1.3.1` distributes the complete Beacon Ruby source snapshot through GitHub
+`v1.3.2` distributes the complete Beacon Ruby source snapshot through GitHub
 Releases. It preserves official OpenTelemetry Ruby Contrib gem identities and
 versions, with Core API, SDK, and exporter gems used as dependencies. It includes opt-in Security and experimental profiling gems as GitHub Release assets. This release
 does not publish a `beacon-ruby` gem, an executable agent, or a zero-code preload.
 
-The validated environment is Ubuntu 24.04 x86_64 with CRuby 3.3.12 and Bundler
-2.5.22. The source gem specifications require Ruby 3.3 or newer, with Security and profiling CI also passing on Linux CRuby 3.3, 3.4 and 4.0.
-Collector acceptance remains scoped to CRuby 3.3.12; other engines and platforms
-have not been qualified.
+Target Linux CRuby 3.3 or newer. The local trace check covers Ubuntu 24.04
+x86_64 with CRuby 3.3.12. Other engines and platforms remain unqualified.
 
 ## Download and Verify
 
 Download the five assets from the
-[v1.3.1 GitHub Release](https://github.com/beacon-observability/beacon-ruby/releases/tag/v1.3.1)
+[v1.3.2 GitHub Release](https://github.com/beacon-observability/beacon-ruby/releases/tag/v1.3.2)
 into a new directory:
 
 ```sh
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.1/beacon-ruby-1.3.1-source.tar.gz
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.1/beacon-security-0.4.1.gem
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.1/beacon-profiling-0.1.2.gem
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.1/SOURCE.txt
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.1/SHA256SUMS
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.2/beacon-ruby-1.3.2-source.tar.gz
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.2/beacon-security-0.4.2.gem
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.2/beacon-profiling-0.1.2.gem
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.2/SOURCE.txt
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.2/SHA256SUMS
 sha256sum -c SHA256SUMS
-tar -xzf beacon-ruby-1.3.1-source.tar.gz
-cd beacon-ruby-1.3.1
+tar -xzf beacon-ruby-1.3.2-source.tar.gz
+cd beacon-ruby-1.3.2
 ```
 
 `SOURCE.txt` records the exact Beacon source commit and official upstream baseline.
@@ -35,8 +33,8 @@ or downloaded dependencies. The Security and profiling gems are separate checksu
 in the source repository. As an alternative to the archive, clone the fixed tag:
 
 ```sh
-git clone --branch v1.3.1 --single-branch https://github.com/beacon-observability/beacon-ruby.git beacon-ruby-1.3.1
-cd beacon-ruby-1.3.1
+git clone --branch v1.3.2 --single-branch https://github.com/beacon-observability/beacon-ruby.git beacon-ruby-1.3.2
+cd beacon-ruby-1.3.2
 ```
 
 ## Verify the Selected Instrumentation Path
@@ -64,39 +62,44 @@ the selected Net::HTTP path. Refer to the component documentation before adaptin
 it; the imported Rails and other framework integrations are not qualified by this
 release. Complete test results and limitations are in the
 [source import acceptance record](validation/README.md) and
-[v1.3.1 release notes](releases/1.3.1.md).
+[v1.3.2 release notes](releases/1.3.2.md).
 
 ## Enable Security
 
-Security is opt-in and uses an application's existing OpenTelemetry Logs SDK and
-exporter configuration. The gem is distributed on GitHub, not RubyGems. From the
+Security is opt-in. The gem is distributed on GitHub, not RubyGems. From the
 directory containing the downloaded assets:
 
 ```sh
-gem install ./beacon-security-0.4.1.gem --no-document
+gem install ./beacon-security-0.4.2.gem --no-document
 ```
 
 The runtime dependencies come from RubyGems. Add the installed exact version to
 an application's Gemfile, or use the extracted source with
-`gem 'beacon-security', path: '/absolute/path/to/beacon-ruby-1.3.1/security'`.
+`gem 'beacon-security', path: '/absolute/path/to/beacon-ruby-1.3.2/security'`.
 Require the application's clients before `Beacon::Security.start`, and add
 `Beacon::Security::Middleware` inside its OTel Rack server-span middleware.
 Set `BEACON_SECURITY_ENABLED=true`; local diagnostic files remain disabled.
 
-For a synthetic Security receiver check from the extracted repository root:
+For a synthetic check against a compatible Security Wire v1 receiver, replace
+the example base URL with your receiver and run from the extracted root:
 
 ```sh
 cd security
 BUNDLE_FROZEN=true bundle install
-BUNDLE_FROZEN=true python3 test/collector_smoke.py
+BEACON_VALIDATION_RUN="ruby-wire-$(date +%s)" BEACON_SECURITY_ENABLED=true \
+  BEACON_SECURITY_EXPORTER_MODE=http BEACON_SECURITY_EXPORTER_ENDPOINT=http://127.0.0.1:9529 \
+  bundle exec python3 test/collector_smoke.py
 ```
+
+Match the probe's finding and inventory IDs in the backend. An acknowledgement
+alone does not verify storage. See [receiver limitations](../security/ACCEPTANCE.md).
 
 This development test bundle also includes database client gems; MySQL's native
 gem needs client development headers/libraries. Applications need only the runtime
 gem dependencies and their own Rack/SDK/exporter/client dependencies. See the
 [Security guide](../security/README.md) for complete startup and shutdown examples,
 configuration, modeled sources/sinks, budgets and limits, and the
-[release notes](releases/1.3.1.md) for artifact verification.
+[release notes](releases/1.3.2.md) for artifact verification.
 Findings use approximate substring correlation with unknown attack evidence;
 they are not confirmed vulnerabilities. Runtime inventory covers activated gems.
 
@@ -141,17 +144,15 @@ Disable with `OTEL_PROFILING_ENABLED=false` and restart the application.
 
 ## Security output migration
 
-Security now exports compact single-line schema-v2 JSON directly in the OTel
-LogRecord Body. `observed_at` moves to native event time and `occurrence_id`
-moves to the `event_id` log attribute. `source` remains in Body and attributes;
-all other field paths, decoded values and nesting remain unchanged. There is no
-SIEM envelope or `message` wrapper. Fingerprint v1 and the inventory ID algorithm
-are unchanged. Queueing and retries retain event time and identity. Record byte
-budgets and inventory partitioning use the final compact UTF-8 Body.
-
-Security 0.4.1 pins the compact Body profile. Body-only diagnostic files omit
-native event time and occurrence identity. Upgrade consumers together with the
-gem; rollback to source v1.3.0 and Security 0.2.0 with its SIEM consumer.
+Security 0.4.2 replaces remote OTLP Logs with Security Wire v1 protobuf.
+Install a compatible receiver first. Keep host Logs settings separate.
+Security and file output default to off. Even when enabled, remote export
+defaults to `none`. Set `BEACON_SECURITY_EXPORTER_MODE` to `http` or `grpc`
+and set `BEACON_SECURITY_EXPORTER_ENDPOINT` to an HTTP base URL or gRPC
+authority URL. HTTP appends `/v1/security/findings` and
+`/v1/security/sbom/snapshots`. Do not reuse a Logs path.
+The gem requires google-protobuf 4.36.2 and grpc 1.86.0 even in HTTP mode.
+Local JSON retains schema v2 and fingerprint v1 is unchanged.
 
 ## Upgrade and Rollback
 
@@ -160,7 +161,8 @@ Keep each version in a separate directory and retain the verified archive, gem,
 release notes before changing source or dependency references.
 
 To disable Security, set `BEACON_SECURITY_ENABLED=false` and restart the process.
-To roll back the release, restore the previous verified source reference,
-application Gemfile/lockfile and SDK initialization, restart and verify telemetry.
+To roll back, restore
+v1.3.1, Security 0.4.1, the previous Gemfile, lockfile, Logs initialization
+and Logs consumer together. Restart and verify telemetry.
 The v1.0.0 release has no Security capability. Do not overwrite upstream gems or
 previously published Beacon assets.

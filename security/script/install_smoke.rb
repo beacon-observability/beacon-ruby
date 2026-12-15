@@ -5,7 +5,7 @@ require 'fileutils'
 require 'tmpdir'
 require 'json'
 
-package = File.expand_path(ARGV.fetch(0, 'pkg/beacon-security-0.4.1.gem'))
+package = File.expand_path(ARGV.fetch(0, 'pkg/beacon-security-0.4.2.gem'))
 root = File.expand_path('..', __dir__)
 Dir.mktmpdir('beacon-security-install') do |directory|
   cache = File.join(directory, 'cache')
