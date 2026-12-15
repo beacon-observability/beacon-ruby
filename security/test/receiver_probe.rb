@@ -34,11 +34,18 @@ JSON.parse(File.read(File.join(root, 'manifest.json')))['vectors'].each do |vect
   begin
     response, = transport.call(request, response_type, Beacon::Security::Transport::Operation.new(Beacon::Security::Transport::Operation.now + 5))
     rejected = response.partial_success&.rejected&.map { |entry| { id: entry.event_id, code: entry.code, retryable: entry.retryable } } || []
+    expected = JSON.parse(File.read(File.join(root, vector['name'], 'response.json')))
+    expected_rejections = Array(expected.dig('partial_success', 'rejected')).map do |row|
+      id = row.fetch('event_id', '')
+      { id: id.empty? ? id : "#{service}-#{id}", code: row.fetch('code'), retryable: row.fetch('retryable') }
+    end
+    count = response.partial_success&.rejected_events || 0
+    conforms = count == expected_rejections.size && rejected.sort_by { |row| row[:id] } == expected_rejections.sort_by { |row| row[:id] }
     accepted = events.map(&:event_id) - rejected.map { |entry| entry[:id] }
     results << { name: vector['name'], expected_valid: vector['valid'], service: service, instance: instance, sent_ids: events.map(&:event_id), accepted_ids: accepted, rejected: rejected,
-                 conforms: vector['valid'] ? rejected.empty? : rejected.any? { |entry| !entry[:retryable] } }
+                 conforms: conforms }
   rescue Beacon::Security::Transport::Failure
-    results << { name: vector['name'], expected_valid: vector['valid'], service: service, instance: instance, sent_ids: events.map(&:event_id), accepted_ids: [], rejected_transport: true, conforms: !vector['valid'] }
+    results << { name: vector['name'], expected_valid: vector['valid'], service: service, instance: instance, sent_ids: events.map(&:event_id), accepted_ids: [], rejected_transport: true, conforms: false, unverified: true }
   ensure
     transport.close if transport.respond_to?(:close)
   end

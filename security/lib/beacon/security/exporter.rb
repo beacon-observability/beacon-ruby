@@ -7,7 +7,7 @@ module Beacon
     # One bounded signal queue and worker, with explicit per-event outcomes.
     class Exporter
       CAPACITY = 1024
-      Entry = Struct.new(:sequence, :event)
+      Entry = Struct.new(:sequence, :event, :bytes)
       attr_reader :context
 
       # @param signal [Symbol] findings or sbom
@@ -29,6 +29,8 @@ module Beacon
         endpoint = configuration.endpoint(signal)
         return unless endpoint
 
+        # Each repeated protobuf field adds exactly its tagged, length-delimited size.
+        @envelope_bytes = signal == :findings ? bytes([]) : 0
         @transport = if configuration.mode == 'http'
                        Transport::HTTP.new(configuration, endpoint)
                      else
@@ -69,10 +71,11 @@ module Beacon
       def enqueue(event)
         return true unless active?
 
+        size = bytes([event])
         @mutex.synchronize do
           return false if @stopped
 
-          if bytes([event]) > limit('batch.max_bytes')
+          if size > limit('batch.max_bytes')
             @stats.add(@signal, :oversized)
             return false
           end
@@ -87,7 +90,7 @@ module Beacon
             end
           end
           @sequence += 1
-          entry = Entry.new(@sequence, event)
+          entry = Entry.new(@sequence, event, size - @envelope_bytes)
           @pending[entry.sequence] = entry
           @queue << entry
           @stats.add(@signal, :admitted)
@@ -114,13 +117,19 @@ module Beacon
         end
       end
 
-      # Stop admission, allow a finite flush, then cancel and account pending events once.
-      def shutdown(deadline) # rubocop:disable Naming/PredicateMethod -- Match the runtime lifecycle API.
+      # Set the same cutoff on both workers before joining either one.
+      def stop_admission(deadline)
         @mutex.synchronize do
+          @shutdown_deadline = [@shutdown_deadline || deadline, deadline].min
           @stopped = true
           @flush = true
           @condition.broadcast
         end
+      end
+
+      # Stop admission, allow a finite flush, then cancel and account pending events once.
+      def shutdown(deadline) # rubocop:disable Naming/PredicateMethod -- Match the runtime lifecycle API.
+        stop_admission(deadline)
         @worker&.join([deadline - Transport::Operation.now, 0].max)
         @mutex.synchronize do
           @operation&.cancel
@@ -162,8 +171,16 @@ module Beacon
                 @condition.wait(@mutex, remaining)
               end
             end
+            break if @queue.empty? || (@shutdown_deadline && Transport::Operation.now >= @shutdown_deadline)
+
             batch = [@queue.shift]
-            batch << @queue.shift while @signal == :findings && !@queue.empty? && batch.size < limit('batch.max_events') && bytes(batch.map(&:event) + [@queue.first.event]) <= limit('batch.max_bytes')
+            size = @envelope_bytes + batch.first.bytes
+            while @signal == :findings && !@queue.empty? && batch.size < limit('batch.max_events')
+              size += @queue.first.bytes
+              break if size > limit('batch.max_bytes')
+
+              batch << @queue.shift
+            end
             @flush = false if @queue.empty?
             @operation = Transport::Operation.new(Transport::Operation.now + (limit('retry.max_elapsed_ms') / 1000.0))
             batch
@@ -180,9 +197,13 @@ module Beacon
         while entries.any?
           operation.remaining
           attempt += 1
+          split = false
           begin
             deadline = [operation.deadline, Transport::Operation.now + (limit('timeout_ms') / 1000.0)].min
+            cutoff = @mutex.synchronize { @shutdown_deadline }
+            deadline = [deadline, cutoff].min if cutoff
             request_operation = Transport::Operation.new(deadline)
+            request_operation.remaining
             operation.own(request_operation) { request_operation.cancel }
             response_type = @signal == :findings ? Wire::Proto::ExportFindingsResponse : Wire::Proto::PublishSbomResponse
             response, header_delay = @transport.call(request(entries.map(&:event)), response_type, request_operation)
@@ -191,9 +212,8 @@ module Beacon
             entries = entries.select { |entry| retry_ids.include?(entry.event.event_id) }
             delay = [delay, header_delay].max
           rescue Transport::Failure => e
-            return if split_size_rejection?(e, entries, operation, attempt)
-
-            unless e.retryable
+            split = e.too_large && @signal == :findings && entries.size > 1
+            unless split || e.retryable
               reject_entries(entries, e)
               return
             end
@@ -206,7 +226,15 @@ module Beacon
           break if attempt >= limit('retry.max_attempts')
 
           backoff = [limit('retry.initial_backoff_ms') * (2**[attempt - 1, 30].min), limit('retry.max_backoff_ms')].min / 1000.0
+          break if delay >= operation.remaining
+
           operation.wait([delay, backoff * (0.5 + (rand * 0.5))].max)
+          next unless split
+
+          midpoint = entries.size / 2
+          deliver(entries.take(midpoint), operation, attempt)
+          deliver(entries.drop(midpoint), operation, attempt)
+          return
         end
         entries.each { |entry| settle(entry, :retry_exhausted) }
       rescue Transport::Operation::Expired
@@ -220,15 +248,6 @@ module Beacon
       def reject_entries(entries, failure)
         outcome = failure.too_large ? :oversized : :permanent_rejection
         entries.each { |entry| settle(entry, outcome) }
-      end
-
-      def split_size_rejection?(failure, entries, operation, attempt)
-        return false unless failure.too_large && @signal == :findings && entries.size > 1
-
-        midpoint = entries.size / 2
-        deliver(entries.take(midpoint), operation, attempt - 1)
-        deliver(entries.drop(midpoint), operation, attempt - 1)
-        true
       end
 
       def settle(entry, outcome)

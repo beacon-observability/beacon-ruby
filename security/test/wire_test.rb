@@ -2,6 +2,7 @@
 
 require 'test_helper'
 require 'beacon/security/wire'
+require 'semantic_receiver'
 
 class WireTest < Minitest::Test
   FIXTURES = File.join(__dir__, 'fixtures/test-vectors/security-wire-v1')
@@ -19,6 +20,9 @@ class WireTest < Minitest::Test
       # Unknown additive fields are intentionally absent from the JSON projection.
       assert_equal JSON.parse(type.encode_json(expected)), JSON.parse(type.encode_json(value)), vector['name']
       assert_instance_of Proto::ExportContext, value.context
+      response = SemanticReceiver.new.receive(value)
+      expected_response = response.class.decode_json(File.read(File.join(FIXTURES, vector['name'], 'response.json')))
+      assert_equal expected_response, response, vector['name']
       if vector['valid']
         Wire.validate_request!(value)
       else
@@ -90,8 +94,27 @@ class WireTest < Minitest::Test
     assert_equal 4, attrs['array'].array_value.values.size
     assert_nil attrs['array'].array_value.values[1].value
     refute_includes Proto::ExportContext.encode(mapped), 'private'
-    assert_equal :int_value, attrs['process.command_args'].array_value.values[2].value
-    assert_nil attrs['process.command_args'].array_value.values[3].value
+    refute attrs.key?('process.command_args')
+  end
+
+  def test_both_signals_filter_a_copy_of_the_resource
+    resource = { 'process.command' => 'marker', 'process.command_line' => 'tool --token marker',
+                 'process.command_args' => ['tool', '--token', 'marker'], 'process.owner' => 'marker',
+                 'apiKey' => 'marker', 'links' => ['https://example.invalid/?token=marker'] }
+    context = Wire.context(resource)
+    [Proto::ExportFindingsRequest, Proto::PublishSbomRequest].each do |type|
+      refute_includes type.encode(type.new(context: context)), 'marker'
+    end
+    assert_equal 'marker', resource['process.command_args'].last
+  end
+
+  def test_snapshot_part_fields_must_be_paired
+    %i[part_index part_count].each do |field|
+      part = fixture('sbom-multipart-0', Proto::PublishSbomRequest).snapshot
+      Wire.validate_snapshot!(part)
+      part.public_send("clear_#{field}")
+      assert_raises(ArgumentError) { Wire.validate_snapshot!(part) }
+    end
   end
 
   def test_integer_nanoseconds_and_invalid_calendar_values

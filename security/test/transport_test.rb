@@ -30,7 +30,7 @@ class TransportTest < Minitest::Test
       assert_equal '/v1/security/findings', path
       assert_equal @request, request
       assert_equal 'Bearer test,value+literal', headers['authorization']
-      assert_equal "beacon-security-ruby/#{Beacon::Security::VERSION}", headers['user-agent']
+      assert_equal "beacon-ruby/#{Beacon::Security::VERSION}", headers['user-agent']
       assert_equal 'application/x-protobuf', headers['content-type']
       compression == 'gzip' ? assert_equal('gzip', headers['content-encoding']) : assert_nil(headers['content-encoding'])
     end
@@ -51,11 +51,11 @@ class TransportTest < Minitest::Test
 
   def test_retry_status_and_hints_differ_from_size_and_permanent_errors
     { 429 => [true, false], 503 => [true, false], 413 => [false, true], 401 => [false, false], 302 => [false, false] }.each do |status, (retryable, size)|
-      peer = peer { |client, *_| client.write("HTTP/1.1 #{status} Error\r\nContent-Length: 0\r\nRetry-After: 2\r\nLocation: http://localhost:1\r\n\r\n") }
+      peer = peer { |client, *_| client.write("HTTP/1.1 #{status} Error\r\nContent-Length: 0\r\nRetry-After: 2\r\nLink: <a>\r\nLink: <b>\r\nLocation: http://localhost:1\r\n\r\n") }
       error = assert_raises(Failure) { http(peer).call(@request, Proto::ExportFindingsResponse, Operation.new(Operation.now + 1)) }
       assert_equal retryable, error.retryable
       assert_equal size, error.too_large
-      assert_equal 2, error.retry_after if retryable
+      assert_equal 2, error.retry_after if retryable || size
     end
   end
 
@@ -66,7 +66,7 @@ class TransportTest < Minitest::Test
                  "#{base}Content-Length: 1048577\r\n\r\n", "#{base}Content-Length: 0\r\nContent-Length: 0\r\n\r\n",
                  "#{base}Transfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n", "#{base}Transfer-Encoding: unknown\r\n\r\n",
                  "#{base}Content-Encoding: deflate\r\nContent-Length: 0\r\n\r\n", base + "X: #{'x' * 17_000}\r\n\r\n",
-                 "#{base}Transfer-Encoding: chunked\r\n\r\nzz\r\n", "#{base}Transfer-Encoding: chunked\r\n\r\n1\r\nxBAD",
+                 "#{base}Transfer-Encoding: chunked\r\n\r\n0;bad=\r\n\r\n", "#{base}Transfer-Encoding: chunked\r\n\r\nzz\r\n", "#{base}Transfer-Encoding: chunked\r\n\r\n1\r\nxBAD",
                  "#{base}Transfer-Encoding: chunked\r\n\r\n0\r\nX: trailer\r\n\r\n"]
     [Zlib.gzip('x' * 1_048_577), Zlib.gzip('').byteslice(0...-1), "#{Zlib.gzip('')}trailing"].each do |body|
       responses << (base.b + "Content-Encoding: gzip\r\nContent-Length: #{body.bytesize}\r\n\r\n".b + body)
@@ -79,7 +79,7 @@ class TransportTest < Minitest::Test
 
   def test_valid_chunked_gzip_and_close_delimited_responses
     body = Proto::ExportFindingsResponse.encode(Proto::ExportFindingsResponse.new(partial_success: Proto::PartialSuccess.new))
-    ["Transfer-Encoding: chunked\r\n\r\n#{body.bytesize.to_s(16)}\r\n#{body}\r\n0\r\n\r\n",
+    ["Transfer-Encoding: chunked\r\n\r\n#{body.bytesize.to_s(16)};abc=token;note=\"a;b\"\r\n#{body}\r\n0;done\r\n\r\n",
      "Content-Encoding: gzip\r\nContent-Length: #{Zlib.gzip(body).bytesize}\r\n\r\n".b + Zlib.gzip(body), "\r\n#{body}"].each do |suffix|
       peer = peer { |client, *_| client.write("HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\n".b + suffix) }
       response, = http(peer).call(@request, Proto::ExportFindingsResponse, Operation.new(Operation.now + 1))

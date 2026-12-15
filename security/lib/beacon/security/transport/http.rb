@@ -39,13 +39,13 @@ module Beacon
           end
           headers = { 'Host' => @endpoint.host + (@endpoint.default_port == @endpoint.port ? '' : ":#{@endpoint.port}"),
                       'Content-Type' => 'application/x-protobuf', 'Accept' => 'application/x-protobuf',
-                      'User-Agent' => "beacon-security-ruby/#{VERSION}", 'Content-Length' => payload.bytesize.to_s, 'Connection' => 'close',
+                      'User-Agent' => "beacon-ruby/#{VERSION}", 'Content-Length' => payload.bytesize.to_s, 'Connection' => 'close',
                       'Accept-Encoding' => 'gzip' }.merge(@configuration.headers)
           headers['Content-Encoding'] = 'gzip' if @configuration.compression == 'gzip'
           write(io, "POST #{@endpoint.request_uri} HTTP/1.1\r\n#{headers.map { |key, value| "#{key}: #{value}\r\n" }.join}\r\n".b + payload, operation)
           status, response_headers, body = read_response(io, operation)
           retry_after = retry_delay(response_headers['retry-after'])
-          raise Failure.new(too_large: true) if status == 413
+          raise Failure.new(too_large: true, retry_after: retry_after) if status == 413
           raise Failure.new(retryable: true, retry_after: retry_after) if [429, 503].include?(status)
           raise Failure unless status == 200 && response_headers.fetch('content-type', '').split(';').first.to_s.strip.downcase == 'application/x-protobuf'
 
@@ -140,13 +140,17 @@ module Beacon
           match = %r{\AHTTP/1\.[01] ([1-5][0-9]{2})(?: [\x20-\x7e]*)?\z}.match(lines.shift)
           raise Failure unless match
 
-          headers = lines.to_h do |line|
+          headers = {}
+          lines.each do |line|
             key, value = line.split(':', 2)
             raise Failure unless /\A[!#$%&'*+.^_`|~0-9A-Za-z-]+\z/.match?(key) && value && /\A[\x09\x20-\x7e]*\z/.match?(value)
 
-            [key.downcase, value.strip]
+            key = key.downcase
+            next unless %w[content-length transfer-encoding content-type content-encoding retry-after].include?(key)
+            raise Failure if headers.key?(key)
+
+            headers[key] = value.strip
           end
-          raise Failure unless lines.size == headers.size
           raise Failure if headers.key?('content-length') && headers.key?('transfer-encoding')
 
           if headers['transfer-encoding']
@@ -191,11 +195,15 @@ module Beacon
           buffer.slice!(0, buffer.index("\r\n") + 2).delete_suffix("\r\n")
         end
 
+        TOKEN = /[!#$%&'*+.^_`|~0-9A-Za-z-]+/
+        QUOTED = /"(?:[\t !#-\[\]-~\x80-\xff]|\\[\t -~\x80-\xff])*"/n
+        CHUNK_SIZE = /\A[0-9a-fA-F]+(?:[ \t]*;[ \t]*#{TOKEN}(?:[ \t]*=[ \t]*(?:#{TOKEN}|#{QUOTED}))?)*\z/n
+
         def read_chunked(io, operation, buffer)
           result = ''.b
           loop do
             size_text = line(io, operation, buffer)
-            raise Failure unless /\A[0-9a-fA-F]+\z/.match?(size_text)
+            raise Failure unless size_text.bytesize <= MAX_HEADER_BYTES && CHUNK_SIZE.match?(size_text)
 
             size = size_text.to_i(16)
             raise Failure if result.bytesize + size > MAX_RESPONSE_BYTES

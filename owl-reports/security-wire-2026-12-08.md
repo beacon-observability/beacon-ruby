@@ -25,8 +25,8 @@ No application input value was used as a stored evidence value.
 
 | Transport | Service                     | Finding event                          | SBOM components |
 | --------- | --------------------------- | -------------------------------------- | --------------: |
-| http      | `ruby-wire-http-1796717100` | `b252c816-8050-49c5-8bb2-746bf9697d42` |              43 |
-| grpc      | `ruby-wire-grpc-1796717100` | `c1e9e02a-c6cb-4264-b9c4-c3dff33c666d` |              44 |
+| http      | `ruby-wire-http-1796717991` | `5f259244-6357-40e3-a528-bd98ff020c45` |              43 |
+| grpc      | `ruby-wire-grpc-1796717991` | `a2240e41-8eef-42bb-8daf-cbf437f06149` |              44 |
 
 The first queries returned no rows before indexing. Repeated queries found the
 expected complete results. Every query was validated using `owl.data.check_dql`

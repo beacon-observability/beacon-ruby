@@ -75,7 +75,7 @@ class SecurityTest < Minitest::Test
     first = @logger.events.last
     assert_schema(first)
     assert(first['dependencies'].any? { |dep| dep['name'] == 'minitest' })
-    @runtime.instance_variable_set(:@last_published_at, Process.clock_gettime(Process::CLOCK_MONOTONIC) - 1800)
+    @runtime.instance_variable_get(:@publications).fetch(:local)[1] -= 1800
     @runtime.collect_inventory
     @runtime.force_flush
     last = @logger.events.last

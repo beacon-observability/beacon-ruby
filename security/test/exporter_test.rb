@@ -65,6 +65,36 @@ class ExporterTest < Minitest::Test
     end
   end
 
+  def test_split_respects_attempts_and_retry_after
+    [[1, 0], [3, 60]].each do |attempts, hint|
+      server = peer { |client, *_| client.write("HTTP/1.1 413 Too Large\r\nContent-Length: 0\r\nRetry-After: #{hint}\r\n\r\n") }
+      agent = runtime(server, 'BEACON_SECURITY_EXPORTER_RETRY_MAX_ATTEMPTS' => attempts.to_s,
+                              'BEACON_SECURITY_EXPORTER_RETRY_MAX_ELAPSED_MS' => '600')
+      %w[one two].each { |id| agent.emit(@event.merge('occurrence_id' => id)) }
+      refute agent.force_flush(timeout: 2)
+      assert_equal 1, server.received.size
+      assert_equal 2, agent.stats.snapshot[%i[findings retry_exhausted]]
+    end
+  end
+
+  def test_encoding_cannot_block_shutdown_mutex
+    exporter = Beacon::Security::Exporter.new(:findings, configuration(peer), Beacon::Security::Wire.context({}), Beacon::Security::Stats.new)
+    entered = Queue.new
+    release = Queue.new
+    exporter.define_singleton_method(:bytes) do |events|
+      entered << true
+      release.pop(timeout: 0.5)
+      super(events)
+    end
+    thread = Thread.new { exporter.enqueue(Proto::Finding.new) }
+    assert entered.pop(timeout: 1)
+    start = Operation.now
+    exporter.shutdown(start + 0.01)
+    assert_operator Operation.now - start, :<, 0.15
+    release << true
+    refute thread.value
+  end
+
   def test_explicit_413_splits_batches_but_not_singletons
     peer = peer do |client, response, request, _|
       if request.findings.size > 1 || request.findings.first.event_id == 'too-large'
@@ -108,7 +138,7 @@ class ExporterTest < Minitest::Test
     received = Queue.new
     peer = peer do |client, *_|
       received << true
-      client.write("HTTP/1.1 429 Busy\r\nRetry-After: 60\r\nContent-Length: 0\r\n\r\n")
+      client.write("HTTP/1.1 429 Busy\r\nRetry-After: 10\r\nContent-Length: 0\r\n\r\n")
     end
     runtime = runtime(peer, 'BEACON_SECURITY_EXPORTER_BATCH_FLUSH_INTERVAL_MS' => '1')
     runtime.emit(@event)

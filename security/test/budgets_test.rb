@@ -45,6 +45,15 @@ class BudgetsTest < Minitest::Test
     assert @runtime.force_flush
   end
 
+  def test_remote_byte_limit_does_not_prevent_local_inventory
+    @runtime.shutdown
+    config = Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_EXPORTER_BATCH_MAX_BYTES' => '128')
+    @runtime = Beacon::Security::Runtime.new(configuration: config, diagnostics: @logger)
+    @runtime.collect_inventory
+    assert_equal 1, @runtime.instance_variable_get(:@queue).size
+    assert_equal 0, @runtime.stats.snapshot[%i[sbom collection_error]]
+  end
+
   def test_inventory_multipart_fits_budget_and_preserves_all_dependencies
     base = @runtime.envelope('beacon.security.sbom.inventory', 'beacon_security_sbom').merge('started_at' => Time.now.utc.iso8601(9), 'uptime_ms' => 0)
     dependencies = Array.new(2000) { |i| { 'name' => "package-#{i}-#{'x' * 64}", 'version' => '1.0' } }
@@ -107,7 +116,7 @@ class BudgetsTest < Minitest::Test
     config = Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true')
     @runtime = Beacon::Security::Runtime.new(configuration: config, diagnostics: @logger)
     sent = []
-    @runtime.define_singleton_method(:emit) do |event|
+    @runtime.define_singleton_method(:local_admission) do |event|
       sent << event
       sent.length > 1
     end

@@ -11,8 +11,7 @@ module Beacon
       STATUSES = %w[unknown no_evidence suspected].freeze
 
       HASH_FIELDS = %w[identity_hash artifact_sha256].freeze
-      SENSITIVE_ARGUMENT = /(?:beacon[._-]security.*exporter|otel[._-]exporter).*(?:header|endpoint|key|cert)/i
-      COMMAND_FIELDS = %w[process.command_args process.command_line process.command].freeze
+      PRIVATE_ATTRIBUTE = /\Aprocess\.(?:command|command_args|command_line|owner)\z|api[._-]?key|token|secret|password|authorization|credential/i
 
       # Exact Unix nanoseconds; never passes through a floating point timestamp.
       def self.nanos(value)
@@ -46,27 +45,20 @@ module Beacon
         Proto::AttributeValue.new(field => mapped)
       end
 
-      # Exporter command-line settings may contain secrets; retain other value types and positions.
+      # Filter the outgoing copy only. Retained arrays preserve value kinds and positions.
       def self.attributes(values)
-        values.map do |key, value|
-          value = redact(value) if COMMAND_FIELDS.include?(key.to_s)
+        values.filter_map do |key, value|
+          next if key.to_s.match?(PRIVATE_ATTRIBUTE) || unsafe_url?(value)
+
           Proto::KeyValue.new(key: key.to_s, value: attribute(value))
         end
       end
 
-      # Omit exporter arguments conservatively without serializing their credentials.
-      def self.redact(value)
+      def self.unsafe_url?(value)
         case value
-        when String then value.match?(SENSITIVE_ARGUMENT) ? '[REDACTED]' : value
-        when Array
-          pending = false
-          value.map do |entry|
-            redacted = pending && entry.is_a?(String) ? '[REDACTED]' : redact(entry)
-            pending = entry.is_a?(String) && entry.match?(SENSITIVE_ARGUMENT) && !entry.include?('=')
-            redacted
-          end
-        when Hash then value.transform_values { |entry| redact(entry) }
-        else value
+        when String then value.b.match?(%r{://[^\s]*[?@]})
+        when Array then value.any? { |entry| unsafe_url?(entry) }
+        else false
         end
       end
 
@@ -156,7 +148,7 @@ module Beacon
       # Full hash verification occurs on complete collections, never an individual multipart subset.
       def self.validate_snapshot!(event)
         valid = [event.event_id, event.instance_id, event.collection_id].none?(&:empty?) && event.time_unix_nano.positive? && /\A[0-9a-f]{64}\z/.match?(event.snapshot_hash) &&
-                !event.has_part_index?.nil? == !event.has_part_count?.nil? && (!event.has_part_count? || (event.part_count >= 2 && event.part_index < event.part_count))
+                event.has_part_index? == event.has_part_count? && (!event.has_part_count? || (event.part_count >= 2 && event.part_index < event.part_count))
         valid &&= event.dependencies.none? { |dep| dep.name.empty? }
         valid &&= snapshot_hash(event.dependencies) == event.snapshot_hash unless event.has_part_count?
         raise ArgumentError, 'invalid Security snapshot' unless valid

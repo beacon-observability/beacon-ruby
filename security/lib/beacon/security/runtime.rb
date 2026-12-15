@@ -35,9 +35,7 @@ module Beacon
         @stats = Stats.new
         @configuration.errors.each { @stats.add(:exporter, :configuration_error) }
         @last_observed = nil
-        @last_accepted = nil
-        @last_published_at = nil
-        @retry_publication = false
+        @publications = {}
         @exporters = {}
         return unless @supported && @configuration.enabled
 
@@ -100,6 +98,7 @@ module Beacon
         @queue.close
         # Signals drain concurrently. Cancellation and loss accounting happen even
         # when another signal consumed the remaining caller budget.
+        @exporters.each_value { |exporter| exporter.stop_admission(deadline) }
         results = @exporters.values.map { |exporter| exporter.shutdown(deadline) }
         [@worker, @export_worker].compact.each { |worker| worker.join([deadline - Transport::Operation.now, 0].max) unless worker == Thread.current }
         results.all? && [@worker, @export_worker].compact.none?(&:alive?)
@@ -208,19 +207,16 @@ module Beacon
 
           dependencies = Gem.loaded_specs.values.map { |spec| { 'name' => spec.name, 'version' => spec.version.to_s } }.sort_by { |dep| dep['name'] }
           return if dependencies.size > MAX_DEPENDENCIES
-          return if !@retry_publication && dependencies == @last_accepted && collection_time - @last_published_at < @configuration.resend_seconds
 
           now = Time.now.utc
           now = @last_observed + Rational(1, 1_000_000_000) if @last_observed && now <= @last_observed
           @last_observed = now
           base = envelope('beacon.security.sbom.inventory', 'beacon_security_sbom').merge(timing).merge('observed_at' => now.iso8601(9))
-          parts = inventory_parts(base, dependencies)
-          @retry_publication = true
-          accepted = parts.map { |event| emit(event) }.all?
-          if accepted
-            @last_accepted = dependencies
-            @last_published_at = collection_time
-            @retry_publication = false
+          publish_inventory(:local, base, dependencies, collection_time) if @configuration.local_output || @diagnostics
+          if @exporters[:sbom]&.active?
+            publish_inventory(:remote, base, dependencies, collection_time)
+          elsif @configuration.failed?(:sbom) || @configuration.endpoint(:sbom)
+            @stats.add(:sbom, :configuration_error)
           end
         end
       rescue StandardError
@@ -248,15 +244,34 @@ module Beacon
         { 'started_at' => @started_at, 'uptime_ms' => [(uptime_ns / 1_000_000).to_i, 0].max }
       end
 
-      def inventory_parts(base, dependencies)
+      def publish_inventory(path, base, dependencies, collection_time)
+        previous, published = @publications[path]
+        return if dependencies == previous && collection_time - published < @configuration.resend_seconds
+
+        # Retry after any failed part, even if the next scan returns to the previous content.
+        @publications.delete(path)
+        local = path == :local
+        parts = inventory_parts(base, dependencies, local: local)
+        accepted = parts.map do |event|
+          local ? local_admission(event) : @exporters[:sbom].enqueue(Wire.snapshot(event))
+        end
+        @publications[path] = [dependencies, collection_time] if accepted.all?
+      rescue RangeError
+        @stats.add(path == :remote ? :sbom : :diagnostics, :oversized)
+      rescue StandardError
+        @stats.add(:sbom, :collection_error)
+      end
+
+      def inventory_parts(base, dependencies, local: !@exporters[:sbom]&.active?)
+        budget = local ? MAX_EVENT_BYTES : @configuration.limits.fetch('batch.max_bytes')
         base = base.merge('collection_id' => SecureRandom.uuid, 'snapshot_hash' => Wire.snapshot_hash(dependencies))
         whole = base.merge('event_id' => SecureRandom.uuid, 'dependencies' => dependencies)
-        return [whole] if wire_bytes(whole) <= inventory_budget
+        return [whole] if inventory_bytes(whole, local) <= budget
 
         groups = [[]]
         dependencies.each do |dependency|
           trial = whole.merge('dependencies' => groups.last + [dependency], 'part_index' => MAX_DEPENDENCIES, 'part_count' => MAX_DEPENDENCIES + 1)
-          if wire_bytes(trial) > inventory_budget
+          if inventory_bytes(trial, local) > budget
             raise RangeError, 'dependency exceeds record budget' if groups.last.empty?
 
             groups << []
@@ -264,22 +279,15 @@ module Beacon
           groups.last << dependency
         end
         parts = groups.each_with_index.map { |group, index| base.merge('event_id' => SecureRandom.uuid, 'dependencies' => group, 'part_index' => index, 'part_count' => groups.size) }
-        raise RangeError, 'dependency exceeds record budget' if parts.any? { |part| wire_bytes(part) > inventory_budget }
+        raise RangeError, 'dependency exceeds record budget' if parts.any? { |part| inventory_bytes(part, local) > budget }
 
         parts
       end
 
-      def inventory_budget
-        [MAX_EVENT_BYTES, @configuration.limits&.fetch('batch.max_bytes', MAX_EVENT_BYTES) || MAX_EVENT_BYTES].min
-      end
+      def inventory_bytes(event, local)
+        return @exporters[:sbom].bytes([Wire.snapshot(event)]) unless local
 
-      def wire_bytes(event)
-        exporter = @exporters[:sbom]
-        protobuf_size = exporter&.active? ? exporter.bytes([Wire.snapshot(event)]) : 0
-        # Diagnostics retain their existing independent compact-JSON byte budget.
-        return protobuf_size if exporter&.active? && !@configuration.local_output && !@diagnostics
-
-        [protobuf_size, LogRecord.bind(event.except('collection_id', 'event_id', 'snapshot_hash'))['body'].bytesize].max
+        LogRecord.bind(event.except('collection_id', 'event_id', 'snapshot_hash'))['body'].bytesize
       end
 
       def write_diagnostics(json, event)
