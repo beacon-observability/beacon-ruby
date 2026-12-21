@@ -81,9 +81,12 @@ module OpenTelemetry
           PG::Constants::EXEC_ISH_METHODS.each do |method|
             define_method method do |*args, &block|
               span_name, attrs = span_attrs(:query, *args)
+              dbm = PG::Instrumentation.instance.dbm
+              parent = OpenTelemetry::Trace.current_span.context if dbm
               tracer.in_span(span_name, attributes: attrs, kind: :client) do |span, context|
-                # Inject propagator context into SQL if propagator is configured
-                if propagator && args[0].is_a?(String)
+                if dbm
+                  args[0] = dbm.inject(args[0], attrs, span, parent)
+                elsif propagator && args[0].is_a?(String)
                   sql = args[0]
                   if sql.frozen?
                     sql = +sql
@@ -111,10 +114,12 @@ module OpenTelemetry
           PG::Constants::PREPARE_ISH_METHODS.each do |method|
             define_method method do |*args|
               span_name, attrs = span_attrs(:prepare, *args)
+              dbm = PG::Instrumentation.instance.dbm
+              parent = OpenTelemetry::Trace.current_span.context if dbm
               tracer.in_span(span_name, attributes: attrs, kind: :client) do |span, context|
-                # Inject propagator context into SQL if propagator is configured
-                # For prepare, the SQL is in args[1]
-                if propagator && args[1].is_a?(String)
+                if dbm
+                  args[1] = dbm.inject(args[1], attrs, span, parent, prepared: true)
+                elsif propagator && args[1].is_a?(String)
                   sql = args[1]
                   if sql.frozen?
                     sql = +sql

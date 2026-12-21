@@ -49,6 +49,9 @@ module OpenTelemetry
             def query(sql)
               context_attributes = OpenTelemetry::Instrumentation::Trilogy.attributes
 
+              attrs = client_attributes(sql).merge!(context_attributes)
+              dbm = Trilogy::Instrumentation.instance.dbm
+              parent = OpenTelemetry::Trace.current_span.context if dbm
               tracer.in_span(
                 OpenTelemetry::Helpers::MySQL.database_span_name(
                   sql,
@@ -56,11 +59,13 @@ module OpenTelemetry
                   @_otel_database_name,
                   config
                 ),
-                attributes: client_attributes(sql).merge!(context_attributes),
+                attributes: attrs,
                 kind: :client,
                 record_exception: config[:record_exception]
               ) do |span, context|
-                if propagator && sql.frozen?
+                if dbm
+                  sql = dbm.inject_mysql(self, sql, attrs, span, parent)
+                elsif propagator && sql.frozen?
                   sql = +sql
                   propagator.inject(sql, context: context)
                   sql.freeze

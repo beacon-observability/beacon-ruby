@@ -1,0 +1,116 @@
+# frozen_string_literal: true
+
+# Copyright The OpenTelemetry Authors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Run from the driver gem using its Appraisal Gemfile. See beacon/DBM.md.
+require 'opentelemetry/sdk'
+require 'minitest/autorun'
+
+DRIVER = File.basename(Dir.pwd)
+require DRIVER
+require "opentelemetry-instrumentation-#{DRIVER}"
+
+ADAPTER = OpenTelemetry::Instrumentation.const_get({ 'pg' => :PG, 'mysql2' => :Mysql2, 'trilogy' => :Trilogy }.fetch(DRIVER))
+EXPORTER = OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new
+OpenTelemetry::SDK.configure do |config|
+  config.service_name = 'dbm-smoke'
+  config.add_span_processor(OpenTelemetry::SDK::Trace::Export::SimpleSpanProcessor.new(EXPORTER))
+  config.use(ADAPTER.name, db_statement: :include, propagator: 'tracecontext')
+end
+
+describe 'Beacon SQL propagation' do
+  let(:pg) { DRIVER == 'pg' }
+  let(:client) do
+    if pg
+      PG.connect(host: '127.0.0.1', port: ENV.fetch('TEST_POSTGRES_PORT', 5432), user: 'postgres', password: ENV.fetch('TEST_POSTGRES_PASSWORD'))
+    else
+      options = { host: '127.0.0.1', port: ENV.fetch('TEST_MYSQL_PORT', 3306).to_i, username: 'root',
+                  database: 'mysql', password: ENV.fetch('TEST_MYSQL_PASSWORD') }
+      DRIVER == 'mysql2' ? Mysql2::Client.new(options) : Trilogy.new(options)
+    end
+  end
+
+  after { client.close }
+
+  it 'observes direct SQL on the server and keeps the original statement in the CLIENT span' do
+    sql = pg ? 'SELECT current_query(), $1::text' : 'SELECT INFO FROM information_schema.PROCESSLIST WHERE ID = CONNECTION_ID()'
+    input = sql.dup
+    observed = ADAPTER.with_attributes('db.system.alias' => 'orders-db') do
+      if pg
+        row = client.exec_params(input, ['private-bind']).first
+        _(row.values.last).must_equal 'private-bind'
+        row.values.first
+      elsif DRIVER == 'mysql2'
+        client.query(input, as: :array).first.first
+      else
+        client.query(input).rows.first.first
+      end
+    end
+    _(input).must_equal sql
+    span = EXPORTER.finished_spans.last
+    _(span.kind).must_equal :client
+    _(span.attributes['db.query.text'] || span.attributes['db.statement']).must_equal sql
+    _(span.attributes['db.system.alias']).must_equal 'orders-db'
+    if ENV.fetch('BEACON_DBM_PROPAGATION_MODE') == 'disabled'
+      _(observed).must_equal sql
+    else
+      system = if pg
+                 'postgresql'
+               else
+                 (client.server_info[:version].include?('MariaDB') ? 'mariadb' : 'mysql')
+               end
+      _(observed).must_include "db.system.name='#{system}'"
+      _(observed).must_include "db.system.alias='orders-db'"
+      _(observed).must_include "service.name='dbm-smoke'"
+      _(observed).wont_include 'private-bind'
+      if ENV.fetch('BEACON_DBM_PROPAGATION_MODE') == 'full'
+        _(observed).must_include "traceparent='00-#{span.hex_trace_id}-#{span.hex_span_id}-01'"
+      else
+        _(observed).wont_include 'traceparent'
+      end
+      _(observed.scan('/*').size).must_equal 1
+    end
+  end
+
+  if ENV['BEACON_DBM_PROPAGATION_MODE'] == 'full'
+    it 'sends a fresh unsampled child context under an unsampled request' do
+      parent = OpenTelemetry::Trace::SpanContext.new
+      observed = OpenTelemetry::Trace.with_span(OpenTelemetry::Trace.non_recording_span(parent)) do
+        if pg
+          client.exec('SELECT current_query()').first.values.first
+        else
+          sql = 'SELECT INFO FROM information_schema.PROCESSLIST WHERE ID = CONNECTION_ID()'
+          DRIVER == 'mysql2' ? client.query(sql).first.values.first : client.query(sql).rows.first.first
+        end
+      end
+      _(observed).must_match(/traceparent='00-#{parent.hex_trace_id}-[0-9a-f]{16}-00'/)
+      _(observed).wont_include parent.hex_span_id
+    end
+  end
+
+  if DRIVER != 'trilogy' && ENV['BEACON_DBM_PROPAGATION_MODE'] == 'full'
+    it 'reuses a single prepared handle across distinct request traces' do
+      sql = pg ? 'SELECT $1::int AS value' : 'SELECT ? AS value'
+      statement = pg ? client.prepare('dbm_reuse', sql) : client.prepare(sql)
+      tracer = OpenTelemetry.tracer_provider.tracer('dbm-smoke')
+      ids = [11, 22].map do |value|
+        tracer.in_span('request') do |span|
+          result = pg ? client.exec_prepared('dbm_reuse', [value]) : statement.execute(value)
+          _(result.first.fetch('value').to_i).must_equal value
+          span.context.hex_trace_id
+        end
+      end
+      _(ids.uniq.size).must_equal 2
+      observed = if pg
+                   client.exec("SELECT statement FROM pg_prepared_statements WHERE name = 'dbm_reuse'").first.fetch('statement')
+                 else
+                   client.query("SELECT argument FROM mysql.general_log WHERE thread_id = CONNECTION_ID() AND command_type = 'Prepare' ORDER BY event_time DESC LIMIT 1").first.fetch('argument')
+                 end
+      _(observed).must_include "service.name='dbm-smoke'"
+      _(observed).wont_include 'traceparent'
+      _(observed).must_include sql
+    end
+  end
+end

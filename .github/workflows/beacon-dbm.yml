@@ -1,0 +1,77 @@
+name: Beacon DBM
+
+on:
+  pull_request:
+    paths:
+      - "helpers/sql-processor/**"
+      - "instrumentation/pg/**"
+      - "instrumentation/mysql2/**"
+      - "instrumentation/trilogy/**"
+      - "beacon/validation/dbm_smoke.rb"
+      - ".github/workflows/beacon-dbm.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  dbm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16.15
+        env:
+          POSTGRES_PASSWORD: beacon-local-test
+        ports: ["5432/tcp"]
+        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=12
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: beacon-local-test
+        ports: ["3306/tcp"]
+        options: --health-cmd="mysqladmin ping -h localhost" --health-interval=5s --health-timeout=5s --health-retries=24
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: beacon-local-test
+        ports: ["3306/tcp"]
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=24
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libmariadb-dev libmariadb-dev-compat
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: Run SQL helper and contract tests
+        working-directory: helpers/sql-processor
+        run: bundle install && bundle exec rake test
+      - name: Inspect server SQL and exported spans
+        env:
+          TEST_POSTGRES_PASSWORD: beacon-local-test
+          TEST_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+          TEST_MYSQL_PASSWORD: beacon-local-test
+          MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+          MARIADB_PORT: ${{ job.services.mariadb.ports[3306] }}
+        run: |
+          setup="SET GLOBAL log_output='TABLE'; SET GLOBAL general_log=ON"
+          docker exec "${{ job.services.mysql.id }}" mysql -uroot -pbeacon-local-test -e "$setup"
+          docker exec "${{ job.services.mariadb.id }}" mariadb -uroot -pbeacon-local-test -e "$setup"
+          for gemfile in pg_1.7.0 mysql2_0.5.7 trilogy_2.13.1_stable; do
+            (
+              cd "instrumentation/${gemfile%%_*}"
+              bundle install
+              bundle exec appraisal generate
+              export BUNDLE_GEMFILE="gemfiles/$gemfile.gemfile"
+              bundle install
+              for mode in disabled service full; do
+                export BEACON_DBM_PROPAGATION_MODE=$mode
+                if [[ $gemfile == pg_* ]]; then
+                  bundle exec ruby ../../beacon/validation/dbm_smoke.rb
+                else
+                  for port in "$MYSQL_PORT" "$MARIADB_PORT"; do
+                    TEST_MYSQL_PORT=$port bundle exec ruby ../../beacon/validation/dbm_smoke.rb
+                  done
+                fi
+              done
+            )
+          done
