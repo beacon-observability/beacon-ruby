@@ -80,6 +80,41 @@ describe 'Beacon SQL propagation' do
     end
   end
 
+  if ENV['BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT'] == 'true' && ENV['BEACON_DBM_PROPAGATION_MODE'] == 'service'
+    it 'keeps the marker outside a terminated line comment and skips an active comment' do
+      query = pg ? 'SELECT current_query()' : 'SELECT INFO FROM information_schema.PROCESSLIST WHERE ID = CONNECTION_ID()'
+      comments = pg ? ['-- note;'] : ['-- note;', '# note;']
+      endings = ['', "\n"]
+      comments.each do |comment|
+        endings.each do |ending|
+          sql = "#{query} #{comment}#{ending}"
+          observed = if pg
+                       client.exec(sql).first.values.first
+                     elsif DRIVER == 'mysql2'
+                       client.query(sql).first.values.first
+                     else
+                       client.query(sql).rows.first.first
+                     end
+          if ending.empty?
+            # PROCESSLIST may strip a trailing semicolon even inside a line comment.
+            _(pg ? observed : observed.delete_suffix(';')).must_equal(pg ? sql : sql.delete_suffix(';'))
+          else
+            _(observed).must_match(%r{\A#{Regexp.escape(sql)}/\*.*service\.name='dbm-smoke'.*\*/\z})
+          end
+        end
+      end
+    end
+  end
+
+  if DRIVER == 'pg' && ENV['BEACON_DBM_PROPAGATION_MODE'] == 'full'
+    it 'appends outside the line comment when CALL requires trailing placement' do
+      client.exec('CREATE PROCEDURE pg_temp.dbm_sql(INOUT sql text) LANGUAGE plpgsql AS $$ BEGIN sql := current_query(); END $$')
+      sql = "CALL pg_temp.dbm_sql(NULL) -- note;\n"
+      observed = client.exec(sql).first.fetch('sql')
+      _(observed).must_match(%r{\A#{Regexp.escape(sql)}/\*.*traceparent='00-.*\*/\z})
+    end
+  end
+
   if ENV['BEACON_DBM_PROPAGATION_MODE'] == 'full'
     it 'sends a fresh unsampled child context under an unsampled request' do
       parent = OpenTelemetry::Trace::SpanContext.new

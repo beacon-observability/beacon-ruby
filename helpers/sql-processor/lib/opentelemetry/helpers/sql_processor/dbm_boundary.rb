@@ -43,9 +43,10 @@ module OpenTelemetry
           end
           return start unless append || @sql.match?(%r{\*/\s*(?:;\s*)?\z})
 
-          return unless safe_end?
+          offset = append_offset
+          return unless offset
 
-          append ? (@sql.byteindex(/;\s*\z/) || @sql.bytesize) : start
+          append ? offset : start
         end
 
         private
@@ -54,28 +55,31 @@ module OpenTelemetry
           MARKER.match?(@sql.byteslice(start...@scanner.pos))
         end
 
-        def safe_end?
+        def append_offset
           until @scanner.eos?
+            # A semicolon consumed by a line comment is never a statement delimiter.
+            return @scanner.pos if @scanner.match?(/;\s*\z/)
+
             if @scanner.skip(%r{/\*})
               start = @scanner.pos - 2
-              return false unless block_end
-              return false if @scanner.match?(/\s*(?:;\s*)?\z/) && marker?(start)
+              return unless block_end
+              return if @scanner.match?(/\s*(?:;\s*)?\z/) && marker?(start)
             elsif @scanner.skip(@mysql ? /--(?=[\x00-\x20]|\z)|#/ : /--/)
-              return false unless @scanner.skip_until(@mysql ? /\n/ : /[\r\n]/)
+              return unless @scanner.skip_until(@mysql ? /\n/ : /[\r\n]/)
             elsif @pg && @scanner.scan(/\$(?:[[:alpha:]_][[:alnum:]_]*)?\$/)
-              return false unless consume_until(@scanner.matched)
+              return unless consume_until(@scanner.matched)
             elsif @pg && @scanner.skip(/[Ee]'/)
-              return false unless quoted?("'", escapes: true)
+              return unless quoted?("'", escapes: true)
             elsif @oracle && @scanner.scan(/n?q'(\S)/i)
-              return false unless consume_until("#{ORACLE_END.fetch(@scanner[1], @scanner[1])}'")
+              return unless consume_until("#{ORACLE_END.fetch(@scanner[1], @scanner[1])}'")
             elsif @scanner.scan(/['"]/) || (@mysql && @scanner.scan('`')) || (@mssql && @scanner.scan('['))
-              return false unless quoted?(@scanner.matched == '[' ? ']' : @scanner.matched)
+              return unless quoted?(@scanner.matched == '[' ? ']' : @scanner.matched)
             else
               # Consume identifiers whole so an embedded $ cannot open a dollar quote.
               @scanner.skip(/[[:alpha:]_][[:alnum:]_$]*/) || @scanner.getch
             end
           end
-          true
+          @scanner.pos
         end
 
         def consume_until(delimiter)

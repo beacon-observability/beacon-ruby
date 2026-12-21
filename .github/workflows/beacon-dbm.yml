@@ -74,6 +74,8 @@ jobs:
               for mode in disabled service full; do
                 echo "Testing $gemfile in $mode mode"
                 export BEACON_DBM_PROPAGATION_MODE=$mode
+                export BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT=false
+                if [[ $mode == service ]]; then export BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT=true; fi
                 if [[ $gemfile == pg_* ]]; then
                   bundle exec ruby ../../beacon/validation/dbm_smoke.rb
                 else

@@ -82,6 +82,15 @@ describe OpenTelemetry::Helpers::SqlProcessor::DBM do
     _(append.rewrite("SELECT nq'{a''--b}';", { 'db.system' => 'oracle' })).must_include 'oracle.db'
   end
 
+  it 'appends after terminated line comments even when the comment ends in a semicolon' do
+    append = dbm.new({ 'BEACON_DBM_PROPAGATION_MODE' => 'service', 'BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT' => 'true' })
+    { 'postgresql' => "SELECT 1 -- note;\n", 'mysql' => "SELECT 1 # note;\r\n", 'mariadb' => "SELECT 1 -- note;\n" }.each do |system, sql|
+      _(append.rewrite(sql, { 'db.system' => system })).must_equal "#{sql}/*db.system.name='#{system}'*/"
+    end
+    call = "CALL p() -- note;\r"
+    _(full.rewrite(call, attrs)).must_equal "#{call}/*db.system.name='postgresql'*/"
+  end
+
   it 'does not expose invalid options or fall back to upstream propagation' do
     output = StringIO.new
     config = dbm.new({ 'BEACON_DBM_PROPAGATION_MODE' => 'sensitive' }, logger: Logger.new(output))
