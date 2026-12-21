@@ -14,12 +14,18 @@ module OpenTelemetry
         # Module to prepend to Mysql2::Client for instrumentation
         module Client
           def query(sql, options = {})
+            attrs = _otel_span_attributes(sql)
+            dbm = Mysql2::Instrumentation.instance.dbm
+            dbm = nil if dbm && options.fetch(:async, query_options[:async])
+            parent = OpenTelemetry::Trace.current_span.context if dbm
             tracer.in_span(
               _otel_span_name(sql),
-              attributes: _otel_span_attributes(sql),
+              attributes: attrs,
               kind: :client
-            ) do |_span, context|
-              if propagator && sql.frozen?
+            ) do |span, context|
+              if dbm
+                sql = dbm.inject_mysql(self, sql, attrs, span, parent)
+              elsif propagator && sql.frozen?
                 sql = +sql
                 propagator.inject(sql, context: context)
                 sql.freeze
@@ -32,12 +38,16 @@ module OpenTelemetry
           end
 
           def prepare(sql)
+            attrs = _otel_span_attributes(sql)
+            dbm = Mysql2::Instrumentation.instance.dbm
             tracer.in_span(
               _otel_span_name(sql),
-              attributes: _otel_span_attributes(sql),
+              attributes: attrs,
               kind: :client
             ) do |_span, context|
-              if propagator && sql.frozen?
+              if dbm
+                sql = dbm.inject_mysql(self, sql, attrs)
+              elsif propagator && sql.frozen?
                 sql = +sql
                 propagator.inject(sql, context: context)
                 sql.freeze

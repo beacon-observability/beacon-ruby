@@ -8,6 +8,9 @@ module OpenTelemetry
   module Instrumentation
     module PG
       # The Instrumentation class contains logic to detect and install the Pg instrumentation
+      # Beacon SQL comments are disabled by default. Set BEACON_DBM_PROPAGATION_MODE
+      # to service or full and optionally BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT to true.
+      # An explicit mode takes precedence over the propagator option.
       class Instrumentation < OpenTelemetry::Instrumentation::Base
         MINIMUM_VERSION = Gem::Version.new('1.1.0')
 
@@ -32,7 +35,7 @@ module OpenTelemetry
         option :db_response_returned_rows, default: false, validate: :boolean
         option :db_response_affected_rows, default: false, validate: :boolean
 
-        attr_reader :propagator
+        attr_reader :dbm, :propagator
 
         private
 
@@ -50,6 +53,12 @@ module OpenTelemetry
         end
 
         def configure_propagator(config)
+          if defined?(OpenTelemetry::Helpers::SqlProcessor::DBM)
+            settings = OpenTelemetry::Helpers::SqlProcessor::DBM.current
+            @dbm = settings if settings.enabled?
+            return @propagator = nil if settings.explicit?
+          end
+
           propagator = config[:propagator]
           @propagator = case propagator
                         when 'tracecontext' then OpenTelemetry::Helpers::SqlProcessor::SqlCommenter.sql_query_propagator
