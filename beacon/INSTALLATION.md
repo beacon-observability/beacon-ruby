@@ -1,8 +1,8 @@
-# Beacon Ruby v1.3.2 Source Installation
+# Beacon Ruby v1.3.3 Source Installation
 
-This guide targets v1.3.2. Verify its GitHub Release and checksums before installing.
+This guide targets v1.3.3. Verify its GitHub Release and checksums before installing.
 
-`v1.3.2` distributes the complete Beacon Ruby source snapshot through GitHub
+`v1.3.3` distributes the complete Beacon Ruby source snapshot through GitHub
 Releases. It preserves official OpenTelemetry Ruby Contrib gem identities and
 versions, with Core API, SDK, and exporter gems used as dependencies. It includes opt-in Security and experimental profiling gems as GitHub Release assets. This release
 does not publish a `beacon-ruby` gem, an executable agent, or a zero-code preload.
@@ -13,18 +13,18 @@ x86_64 with CRuby 3.3.12. Other engines and platforms remain unqualified.
 ## Download and Verify
 
 Download the five assets from the
-[v1.3.2 GitHub Release](https://github.com/beacon-observability/beacon-ruby/releases/tag/v1.3.2)
+[v1.3.3 GitHub Release](https://github.com/beacon-observability/beacon-ruby/releases/tag/v1.3.3)
 into a new directory:
 
 ```sh
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.2/beacon-ruby-1.3.2-source.tar.gz
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.2/beacon-security-0.4.2.gem
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.2/beacon-profiling-0.1.2.gem
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.2/SOURCE.txt
-curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.2/SHA256SUMS
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.3/beacon-ruby-1.3.3-source.tar.gz
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.3/beacon-security-0.4.2.gem
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.3/beacon-profiling-0.1.2.gem
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.3/SOURCE.txt
+curl -fLO https://github.com/beacon-observability/beacon-ruby/releases/download/v1.3.3/SHA256SUMS
 sha256sum -c SHA256SUMS
-tar -xzf beacon-ruby-1.3.2-source.tar.gz
-cd beacon-ruby-1.3.2
+tar -xzf beacon-ruby-1.3.3-source.tar.gz
+cd beacon-ruby-1.3.3
 ```
 
 `SOURCE.txt` records the exact Beacon source commit and official upstream baseline.
@@ -33,8 +33,8 @@ or downloaded dependencies. The Security and profiling gems are separate checksu
 in the source repository. As an alternative to the archive, clone the fixed tag:
 
 ```sh
-git clone --branch v1.3.2 --single-branch https://github.com/beacon-observability/beacon-ruby.git beacon-ruby-1.3.2
-cd beacon-ruby-1.3.2
+git clone --branch v1.3.3 --single-branch https://github.com/beacon-observability/beacon-ruby.git beacon-ruby-1.3.3
+cd beacon-ruby-1.3.3
 ```
 
 ## Verify the Selected Instrumentation Path
@@ -62,7 +62,20 @@ the selected Net::HTTP path. Refer to the component documentation before adaptin
 it; the imported Rails and other framework integrations are not qualified by this
 release. Complete test results and limitations are in the
 [source import acceptance record](validation/README.md) and
-[v1.3.2 release notes](releases/1.3.2.md).
+[v1.3.3 release notes](releases/1.3.3.md).
+
+## Enable database monitoring context propagation
+
+Use the SQL helper and driver instrumentation from this snapshot together.
+Point the application's Gemfile at `helpers/sql-processor` and the matching
+`instrumentation/pg`, `instrumentation/mysql2` or `instrumentation/trilogy`
+directory. Upstream gems with the same versions lack these changes.
+
+Set `BEACON_DBM_PROPAGATION_MODE=service` for static SQL comments or
+`full` to include a valid database client span's `traceparent` on direct queries.
+Prepared statements carry static metadata only. Restart after changing settings.
+Comments can appear in database logs. Review the [driver matrix and privacy guidance](DBM.md)
+before enabling propagation.
 
 ## Enable Security
 
@@ -75,7 +88,7 @@ gem install ./beacon-security-0.4.2.gem --no-document
 
 The runtime dependencies come from RubyGems. Add the installed exact version to
 an application's Gemfile, or use the extracted source with
-`gem 'beacon-security', path: '/absolute/path/to/beacon-ruby-1.3.2/security'`.
+`gem 'beacon-security', path: '/absolute/path/to/beacon-ruby-1.3.3/security'`.
 Require the application's clients before `Beacon::Security.start`, and add
 `Beacon::Security::Middleware` inside its OTel Rack server-span middleware.
 Set `BEACON_SECURITY_ENABLED=true`; local diagnostic files remain disabled.
@@ -99,7 +112,7 @@ gem needs client development headers/libraries. Applications need only the runti
 gem dependencies and their own Rack/SDK/exporter/client dependencies. See the
 [Security guide](../security/README.md) for complete startup and shutdown examples,
 configuration, modeled sources/sinks, budgets and limits, and the
-[release notes](releases/1.3.2.md) for artifact verification.
+[release notes](releases/1.3.3.md) for artifact verification.
 Findings use approximate substring correlation with unknown attack evidence;
 they are not confirmed vulnerabilities. Runtime inventory covers activated gems.
 
@@ -160,9 +173,8 @@ Keep each version in a separate directory and retain the verified archive, gem,
 `SOURCE.txt`, checksums, application Gemfile/lockfile and initialization. Review
 release notes before changing source or dependency references.
 
-To disable Security, set `BEACON_SECURITY_ENABLED=false` and restart the process.
-To roll back, restore
-v1.3.1, Security 0.4.1, the previous Gemfile, lockfile, Logs initialization
-and Logs consumer together. Restart and verify telemetry.
-The v1.0.0 release has no Security capability. Do not overwrite upstream gems or
-previously published Beacon assets.
+To disable Beacon SQL comments, set `BEACON_DBM_PROPAGATION_MODE=disabled`
+and restart. Unset the mode to restore the existing upstream propagator.
+To revert the source upgrade, restore the v1.3.2 paths, Gemfile, lockfile and
+initialization together, then restart and verify telemetry. Security 0.4.2 and
+profiling 0.1.2 are unchanged.
