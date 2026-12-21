@@ -29,7 +29,7 @@ once at the first SQL instrumentation installation.
   disabled. With no mode configured, existing upstream propagation is unchanged.
   To roll back, explicitly set `disabled` and restart.
 
-Comments carry only nonblank values of `db.namespace`, `db.system.alias`,
+Comments carry only populated values of `db.namespace`, `db.system.alias`,
 `db.system.name`, `deployment.environment.name`, `server.address`, `service.name`,
 `service.version` and eligible `traceparent`. The driver supplies the target.
 The SDK Resource supplies service, version and environment. Set an optional
@@ -47,11 +47,11 @@ statement capture and obfuscation settings still apply to the original SQL.
 
 Tested on CRuby 3.3.12. Verification refers to the source tree, without a release claim.
 
-| Server | Driver | Direct execution | Prepared |
-| --- | --- | --- | --- |
-| PostgreSQL 16.15 | pg 1.7.0 | exec, query, exec_params and instrumented sync/async variants | prepare variants, static only |
-| MySQL 8.4.9 and MariaDB 11.4.14 | mysql2 0.5.7 | synchronous query | prepare, static only |
-| MySQL 8.4.9 and MariaDB 11.4.14 | trilogy 2.13.1 | query, old/stable/dual semantics | no instrumented prepare |
+| Server                          | Driver         | Direct execution                                              | Prepared                      |
+| ------------------------------- | -------------- | ------------------------------------------------------------- | ----------------------------- |
+| PostgreSQL 16.15                | pg 1.7.0       | exec, query, exec_params and instrumented sync/async variants | prepare variants, static only |
+| MySQL 8.4.9 and MariaDB 11.4.14 | mysql2 0.5.7   | synchronous query                                             | prepare, static only          |
+| MySQL 8.4.9 and MariaDB 11.4.14 | trilogy 2.13.1 | query, old/stable/dual semantics                              | no instrumented prepare       |
 
 PG's async execution wrappers return the result to the caller. Split send/receive
 APIs and Mysql2 asynchronous queries are outside the synchronous contract.

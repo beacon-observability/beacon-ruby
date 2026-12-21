@@ -51,7 +51,13 @@ describe 'Beacon SQL propagation' do
     _(input).must_equal sql
     span = EXPORTER.finished_spans.last
     _(span.kind).must_equal :client
-    _(span.attributes['db.query.text'] || span.attributes['db.statement']).must_equal sql
+    semantics = ENV.fetch('OTEL_SEMCONV_STABILITY_OPT_IN', nil) if DRIVER == 'trilogy'
+    expected = case semantics
+               when 'database' then { 'db.query.text' => sql }
+               when 'database/dup' then { 'db.statement' => sql, 'db.query.text' => sql }
+               else { 'db.statement' => sql }
+               end
+    _(span.attributes.slice('db.statement', 'db.query.text')).must_equal expected
     _(span.attributes['db.system.alias']).must_equal 'orders-db'
     if ENV.fetch('BEACON_DBM_PROPAGATION_MODE') == 'disabled'
       _(observed).must_equal sql
@@ -93,7 +99,10 @@ describe 'Beacon SQL propagation' do
   if DRIVER != 'trilogy' && ENV['BEACON_DBM_PROPAGATION_MODE'] == 'full'
     it 'reuses a single prepared handle across distinct request traces' do
       sql = pg ? 'SELECT $1::int AS value' : 'SELECT ? AS value'
-      statement = pg ? client.prepare('dbm_reuse', sql) : client.prepare(sql)
+      input = sql.dup
+      statement = pg ? client.prepare('dbm_reuse', input) : client.prepare(input)
+      _(input).must_equal sql
+      _(EXPORTER.finished_spans.last.attributes['db.statement']).must_equal sql
       tracer = OpenTelemetry.tracer_provider.tracer('dbm-smoke')
       ids = [11, 22].map do |value|
         tracer.in_span('request') do |span|

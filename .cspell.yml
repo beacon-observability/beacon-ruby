@@ -9,6 +9,7 @@ import:
   - "@cspell/dict-people-names/cspell-ext.json"
   - "@cspell/dict-redis/cspell-ext.json"
 ignorePaths:
+  - "helpers/sql-processor/test/fixtures/trace-dbm-context-propagation.json"
   - "security/lib/beacon/security/proto/**"
   - "security/test/fixtures/test-vectors/**"
   - ".git"

@@ -3,6 +3,7 @@
 .github/pull_request_template.md
 
 # Immutable normative fixtures retain the exact pinned specification bytes.
+helpers/sql-processor/test/fixtures/trace-dbm-context-propagation.json
 security/test/fixtures/beacon-security-event-v2.schema.json
 security/test/fixtures/beacon-security-siem-v1.schema.json
 security/test/fixtures/spec/

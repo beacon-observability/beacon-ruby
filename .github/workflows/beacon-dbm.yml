@@ -44,7 +44,10 @@ jobs:
           ruby-version: "3.3"
       - name: Run SQL helper and contract tests
         working-directory: helpers/sql-processor
-        run: bundle install && bundle exec rake test
+        run: |
+          echo "bdd63f19c6afd3de5ff7685efa92fc46abdf9e5378e23a3f97c2655248c3e0a5  test/fixtures/trace-dbm-context-propagation.json" | sha256sum --check
+          bundle install
+          bundle exec rake test
       - name: Inspect server SQL and exported spans
         env:
           TEST_POSTGRES_PASSWORD: beacon-local-test
@@ -56,14 +59,20 @@ jobs:
           setup="SET GLOBAL log_output='TABLE'; SET GLOBAL general_log=ON"
           docker exec "${{ job.services.mysql.id }}" mysql -uroot -pbeacon-local-test -e "$setup"
           docker exec "${{ job.services.mariadb.id }}" mariadb -uroot -pbeacon-local-test -e "$setup"
-          for gemfile in pg_1.7.0 mysql2_0.5.7 trilogy_2.13.1_stable; do
+          for gemfile in pg_1.7.0 mysql2_0.5.7 trilogy_2.13.1_{old,stable,dup}; do
             (
               cd "instrumentation/${gemfile%%_*}"
               bundle install
               bundle exec appraisal generate
               export BUNDLE_GEMFILE="gemfiles/$gemfile.gemfile"
               bundle install
+              case "$gemfile" in
+                *_old) unset OTEL_SEMCONV_STABILITY_OPT_IN ;;
+                *_stable) export OTEL_SEMCONV_STABILITY_OPT_IN=database ;;
+                *_dup) export OTEL_SEMCONV_STABILITY_OPT_IN=database/dup ;;
+              esac
               for mode in disabled service full; do
+                echo "Testing $gemfile in $mode mode"
                 export BEACON_DBM_PROPAGATION_MODE=$mode
                 if [[ $gemfile == pg_* ]]; then
                   bundle exec ruby ../../beacon/validation/dbm_smoke.rb
