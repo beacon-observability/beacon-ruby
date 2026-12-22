@@ -19,12 +19,12 @@ bilingual documentation update to `beacon-docs` through a PR.
 The v1.2.1 target updates the profiling gem to `0.1.1` while Security remains
 `0.1.0`. Keep component versions distinct from the source snapshot version.
 
-For v1.3.2, build Security 0.4.2 from the committed archive. Compare the
-packaged profiling files against the verified v1.3.1 gem and reuse unchanged
-0.1.2. Include both gems in the checksums and assets. Run the Security Wire
-HTTP and gRPC tests and isolated installation with both databases. The live
-probe requires a compatible receiver. Record any gaps separately from the
-Net::HTTP trace Collector check and historical Logs evidence.
+For v1.3.3, verify the v1.3.2 Security 0.4.2 and profiling 0.1.2 gems
+against the published checksums and compare their packaged files with the
+committed archive. Reuse both unchanged gems and include them in the checksums
+and assets. Run the [database monitoring checks](DBM.md#verification) and
+record the tested drivers and server versions separately from the trace
+Collector check. Record any gaps in live receiver validation.
 
 ## Prepare and Validate
 
@@ -44,7 +44,7 @@ Net::HTTP trace Collector check and historical Logs evidence.
 Run from the repository root, using a new output directory outside the source tree:
 
 ```sh
-beacon_release_version=1.3.2
+beacon_release_version=1.3.3
 beacon_release_commit=$(git rev-parse HEAD)
 beacon_release_dir=../beacon-ruby-release-${beacon_release_version}
 mkdir "$beacon_release_dir"
@@ -52,7 +52,7 @@ git archive --format=tar --prefix="beacon-ruby-${beacon_release_version}/" "$bea
   gzip -n > "$beacon_release_dir/beacon-ruby-${beacon_release_version}-source.tar.gz"
 ```
 
-For a release including Security, build its gem from the extracted committed
+For a release changing Security, build its gem from the extracted committed
 source and add the tested gem to `SHA256SUMS` and the Release assets. Include the
 Security specification commit, schema/fingerprint versions and gem version in
 provenance. Run Security tests, its Collector harness and isolated gem acceptance.
@@ -60,10 +60,10 @@ provenance. Run Security tests, its Collector harness and isolated gem acceptanc
 Create `SOURCE.txt` in the output directory with the product version, exact source
 commit, intended tag, official upstream repository, adopted upstream tag and full
 commit, and paths to the dependency lock and acceptance record. Generate checksums
-for the archive and provenance file:
+for the archive and provenance file, including both gems:
 
 ```sh
-(cd "$beacon_release_dir" && sha256sum "beacon-ruby-${beacon_release_version}-source.tar.gz" SOURCE.txt > SHA256SUMS)
+(cd "$beacon_release_dir" && sha256sum "beacon-ruby-${beacon_release_version}-source.tar.gz" SOURCE.txt beacon-security-0.4.2.gem beacon-profiling-0.1.2.gem > SHA256SUMS)
 (cd "$beacon_release_dir" && sha256sum -c SHA256SUMS)
 ```
 
@@ -84,7 +84,7 @@ Never move a published Beacon tag or replace published artifacts under the same
 version; use a new release version for fixes.
 
 Create a draft GitHub Release with the English versioned release notes. Upload the
-tested source archive, `SOURCE.txt`, and `SHA256SUMS`. Verify the draft's tag,
+tested source archive, both verified gems, `SOURCE.txt`, and `SHA256SUMS`. Verify the draft's tag,
 target commit, asset names, sizes, and digests, then publish the release. No
 RubyGems credentials or upstream publishing identity are needed for this source
 release process.

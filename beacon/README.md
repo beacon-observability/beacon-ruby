@@ -5,8 +5,8 @@ Beacon Ruby starts from the complete official
 source and Git history. This is an independent downstream repository, not a GitHub
 fork. The source repository is
 [beacon-observability/beacon-ruby](https://github.com/beacon-observability/beacon-ruby).
-This source tree targets `v1.3.2` (Security gem `0.4.2`, profiling gem `0.1.2`). See the [source installation guide](INSTALLATION.md)
-and [release notes](releases/1.3.2.md) for the fixed release scope and limitations.
+This source tree targets `v1.3.3` (Security gem `0.4.2`, profiling gem `0.1.2`). See the [source installation guide](INSTALLATION.md)
+and [release notes](releases/1.3.3.md) for the fixed release scope and limitations.
 
 The selected maintenance model preserves instrumentation sources so that future
 Beacon changes can be made and reviewed in their native modules without losing
@@ -56,8 +56,7 @@ runtime environments, or a real receiver path.
 The inherited workflows are archived under
 [`upstream-workflows/`](upstream-workflows/), outside GitHub's executable workflow
 directory. They remain upstream reference material, including publishing and bot
-configuration. The initial import disabled upstream automation; Beacon now has scoped Security
-and profiling CI. Upstream publishing workflows remain archived.
+configuration. The initial import disabled upstream automation; Beacon now has scoped Security, profiling and [database monitoring](DBM.md) CI. Upstream publishing workflows remain archived.
 Review required permissions, package ownership, destinations, and execution cost
 before adopting any automation.
 
