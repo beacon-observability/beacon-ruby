@@ -7,5 +7,8 @@ pretty-print: true
 patterns:
   - "**/*.json"
   - "!package-lock.json"
+  - "!helpers/sql-processor/test/fixtures/trace-dbm-context-propagation.json"
+  - "!helpers/sql-processor/test/fixtures/trace-db-service-mapping.json"
   - "!**/node_modules"
   - "!sampler/xray/test/data/*.json"
+  - "!security/test/fixtures/test-vectors/**"

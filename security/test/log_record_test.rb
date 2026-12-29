@@ -13,7 +13,7 @@ class LogRecordTest < Minitest::Test
       expected = JSON.parse(File.read(path))
       actual = Beacon::Security::LogRecord.bind(input)
       assert_equal expected['time_unix_nano'], actual['time_unix_nano']
-      assert_equal expected['attributes'].slice('event_id', 'source'), actual['attributes']
+      assert_equal expected['attributes'].slice('event_id', 'source').merge('language_version' => RUBY_VERSION), actual['attributes']
       assert_equal JSON.parse(expected['body']), JSON.parse(actual['body'])
       refute_match(/[\r\n]/, actual['body'])
       assert_equal actual, Beacon::Security::LogRecord.bind(input)

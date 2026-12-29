@@ -18,6 +18,9 @@ with_finding = Beacon::Security::Middleware.new(lambda { |_env|
 }, runtime: enabled)
 results = { 'iterations' => iterations, 'ruby' => RUBY_DESCRIPTION }
 { 'plain' => app, 'disabled' => without_security, 'enabled_no_sink' => with_security, 'enabled_matching_sink' => with_finding }.each do |name, target|
+  allocations_before = GC.stat(:total_allocated_objects)
+  iterations.times { target.call(env) }
+  results["#{name}_allocations_per_request"] = (GC.stat(:total_allocated_objects) - allocations_before).fdiv(iterations).round(3)
   runs = Array.new(3) { Benchmark.realtime { iterations.times { target.call(env) } } }
   results["#{name}_us_per_request"] = (runs.sort[1] * 1_000_000 / iterations).round(3)
 end

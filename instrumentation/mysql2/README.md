@@ -57,6 +57,14 @@ end
 
 An example of usage can be seen in [`example/mysql2.rb`](https://github.com/open-telemetry/opentelemetry-ruby-contrib/blob/main/instrumentation/mysql2/example/mysql2.rb).
 
+## Beacon database monitoring
+
+Set `BEACON_DBM_PROPAGATION_MODE` to `service` or `full` to enable SQL comments
+(default `disabled`). Set `BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT=true` to append
+instead of prepending (default `false`). Restart to apply changes. See the
+[Beacon DBM guide](../../beacon/DBM.md) for source dependencies, supported
+drivers, sampling, prepared statements and database log visibility.
+
 ## How can I get involved?
 
 The `opentelemetry-instrumentation-mysql2` gem source is [on github][repo-github], along with related gems.

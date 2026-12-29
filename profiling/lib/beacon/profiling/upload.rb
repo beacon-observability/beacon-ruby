@@ -14,7 +14,7 @@ module Beacon
         @uri = URI(config.endpoint)
         raise ArgumentError, 'expected an HTTP(S) upload URL' unless %w[http https].include?(@uri.scheme) && @uri.host && !@uri.userinfo && !@uri.fragment
 
-        @tags = config.tags.map { |key, value| "#{key}:#{value.to_s.gsub(/[\r\n,]/, '_')}" }.join(',')
+        @tags = config.tags.map { |key, value| "#{key}:#{value.tr("\r\n,", '  _')}" }.join(',')
       end
 
       # Uploads one window; raises on transport errors or non-success responses.

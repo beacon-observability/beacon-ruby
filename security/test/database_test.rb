@@ -7,7 +7,7 @@ require 'mysql2'
 class DatabaseTest < Minitest::Test
   def setup
     @logger = MemoryLogger.new
-    @runtime = Beacon::Security.start(configuration: Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_SBOM_ENABLED' => 'false'), logger: @logger)
+    @runtime = Beacon::Security.start(configuration: Beacon::Security::Configuration.new('BEACON_SECURITY_ENABLED' => 'true', 'BEACON_SECURITY_SBOM_ENABLED' => 'false'), diagnostics: @logger)
   end
 
   def teardown

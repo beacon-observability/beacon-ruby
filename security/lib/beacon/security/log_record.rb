@@ -30,7 +30,7 @@ module Beacon
         raise ArgumentError, 'missing Security event ID' unless id.is_a?(String) && !id.empty?
 
         { 'time_unix_nano' => nanos.to_s, 'body' => JSON.generate(event.except('observed_at', 'occurrence_id')),
-          'attributes' => { 'event_id' => id, 'source' => event['source'] } }
+          'attributes' => { 'event_id' => id, 'source' => event['source'], 'language_version' => RUBY_VERSION } }
       end
     end
   end

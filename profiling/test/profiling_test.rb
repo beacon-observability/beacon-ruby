@@ -83,9 +83,6 @@ class ExportTest < Minitest::Test
     assert_includes headers, 'Content-Type: multipart/form-data; boundary='
     assert_includes body, 'name="auto"; filename="auto.pprof"'
     assert_includes body, 'name="event"; filename="event.json"'
-    assert_includes body, 'service:profile-test'
-    assert_includes body, 'version:2'
-    assert_includes body, 'env:local'
     assert_includes body, 'filename="auto.pprof"'
     assert_includes headers, 'X-Test: synthetic'
     profile = body.split("Content-Type: application/octet-stream\r\n\r\n", 2).last.split("\r\n--", 2).first
@@ -94,6 +91,12 @@ class ExportTest < Minitest::Test
     assert_equal ['auto.pprof'], event['attachments']
     assert_equal 'ruby', event['language']
     assert_equal 'pprof', event['format']
+    assert_equal '4', event['version']
+    tags = event['tags_profiler'].split(',').to_h { |tag| tag.split(':', 2) }
+    assert_equal 'profile-test', tags['service.name']
+    assert_equal '2', tags['service.version']
+    assert_equal 'local', tags['deployment.environment.name']
+    assert_empty tags.keys & %w[service env version service_version]
   ensure
     server&.close
     receiver&.kill

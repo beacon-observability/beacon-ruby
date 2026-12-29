@@ -99,6 +99,14 @@ During the transition from old to stable conventions, Trilogy instrumentation co
 
 For additional information on migration, please refer to our [documentation](https://opentelemetry.io/docs/specs/semconv/non-normative/db-migration/).
 
+## Beacon database monitoring
+
+Set `BEACON_DBM_PROPAGATION_MODE` to `service` or `full` to enable SQL comments
+(default `disabled`). Set `BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT=true` to append
+instead of prepending (default `false`). Restart to apply changes. See the
+[Beacon DBM guide](../../beacon/DBM.md) for source dependencies, supported
+drivers, sampling, prepared statements and database log visibility.
+
 ## How can I get involved?
 
 The `opentelemetry-instrumentation-trilogy` gem source is [on github][repo-github], along with related gems.

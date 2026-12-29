@@ -9,6 +9,9 @@ module OpenTelemetry
     module Mysql2
       # The Instrumentation class contains logic to detect and install the Mysql2
       # instrumentation
+      # Beacon SQL comments are disabled by default. Set BEACON_DBM_PROPAGATION_MODE
+      # to service or full and optionally BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT to true.
+      # An explicit mode takes precedence over the propagator option.
       class Instrumentation < OpenTelemetry::Instrumentation::Base
         install do |config|
           require_dependencies
@@ -26,7 +29,7 @@ module OpenTelemetry
         option :obfuscation_limit, default: 2000, validate: :integer
         option :propagator, default: 'none', validate: %w[none tracecontext vitess]
 
-        attr_reader :propagator
+        attr_reader :dbm, :propagator
 
         private
 
@@ -39,6 +42,12 @@ module OpenTelemetry
         end
 
         def configure_propagator(config)
+          if defined?(OpenTelemetry::Helpers::SqlProcessor::DBM)
+            settings = OpenTelemetry::Helpers::SqlProcessor::DBM.current
+            @dbm = settings if settings.enabled?
+            return @propagator = nil if settings.explicit?
+          end
+
           propagator = config[:propagator]
           @propagator = case propagator
                         when 'tracecontext' then OpenTelemetry::Helpers::SqlProcessor::SqlCommenter.sql_query_propagator

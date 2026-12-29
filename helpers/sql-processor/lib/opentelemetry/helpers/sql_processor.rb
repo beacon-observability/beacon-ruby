@@ -7,6 +7,7 @@
 require 'opentelemetry-common'
 require_relative 'sql_processor/obfuscator'
 require_relative 'sql_processor/commenter'
+require_relative 'sql_processor/dbm'
 
 module OpenTelemetry
   module Helpers

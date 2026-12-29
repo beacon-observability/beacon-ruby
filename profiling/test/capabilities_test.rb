@@ -94,10 +94,10 @@ class CapabilitiesTest < Minitest::Test
                                                       'OTEL_PROFILING_PPROF_HEADERS' => 'Authorization:Bearer%20synthetic'))
     assert_equal 'pprof_http', config.exporter
     assert_equal 20_000, config.interval
-    assert_equal '2', config.tags['version']
-    assert_equal 'test', config.tags['env']
+    assert_equal '2', config.tags['service.version']
+    assert_equal 'test', config.tags['deployment.environment.name']
     assert_equal 'demo', config.tags['host']
-    assert_equal 'checkout', config.tags['service']
+    assert_equal 'checkout', config.tags['service.name']
     assert_equal 'Bearer synthetic', config.headers['Authorization']
     assert_raises(ArgumentError) do
       Beacon::Profiling::Config.new(@env.merge('OTEL_PROFILING_EXPORTER' => 'datakit', 'OTEL_PROFILING_PPROF_HEADERS' => 'X-Test:bad%0Aheader'))
@@ -105,6 +105,16 @@ class CapabilitiesTest < Minitest::Test
     assert_raises(ArgumentError) do
       Beacon::Profiling::Config.new(@env.merge('OTEL_PROFILING_EXPORTER' => 'datakit', 'OTEL_PROFILING_PPROF_HEADERS' => 'Content-Length:2'))
     end
+  end
+
+  def test_omits_missing_or_empty_service_identity
+    keys = %w[service.name deployment.environment.name service.version deployment.environment]
+    assert_empty Beacon::Profiling::Config.new({}).tags.keys & keys
+    config = Beacon::Profiling::Config.new(
+      'OTEL_SERVICE_NAME' => '',
+      'OTEL_RESOURCE_ATTRIBUTES' => 'service.name=,deployment.environment.name=,service.version=,deployment.environment=legacy'
+    )
+    assert_empty config.tags.keys & keys
   end
 
   def test_http_name_selects_the_existing_datakit_exporter
