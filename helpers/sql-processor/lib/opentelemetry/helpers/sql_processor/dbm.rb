@@ -5,31 +5,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative 'dbm_boundary'
+require_relative 'service_mapping'
 
 module OpenTelemetry
   module Helpers
     module SqlProcessor
       # Cached Beacon settings and SQLCommenter wire format.
       class DBM
-        SYSTEM_ALIASES = {
-          'adabas' => 'softwareag.adabas',
-          'cosmosdb' => 'azure.cosmosdb',
-          'db2' => 'ibm.db2',
-          'dynamodb' => 'aws.dynamodb',
-          'firebird' => 'firebirdsql',
-          'h2' => 'h2database',
-          'hanadb' => 'sap.hana',
-          'informix' => 'ibm.informix',
-          'ingres' => 'actian.ingres',
-          'intersystems_cache' => 'intersystems.cache',
-          'maxdb' => 'sap.maxdb',
-          'mssql' => 'microsoft.sql_server',
-          'netezza' => 'ibm.netezza',
-          'oracle' => 'oracle.db',
-          'postgres' => 'postgresql',
-          'redshift' => 'aws.redshift',
-          'spanner' => 'gcp.spanner'
-        }.freeze
+        SYSTEM_ALIASES = ServiceMapping::SYSTEM_ALIASES
         DYNAMIC = %w[postgresql mysql mariadb].freeze
         TRACEPARENT = /\A00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-0[01]\z/
 
@@ -40,11 +23,12 @@ module OpenTelemetry
           @current ||= begin
             provider = OpenTelemetry.tracer_provider
             resource = provider.resource.attribute_enumerator.to_h if provider.respond_to?(:resource)
-            new(ENV, resource: resource || {})
+            new(ENV, resource: resource || {}, mapping: ServiceMapping.install(provider))
           end
         end
 
-        def initialize(env, properties: {}, logger: OpenTelemetry.logger, resource: {})
+        def initialize(env, properties: {}, logger: OpenTelemetry.logger, resource: {}, mapping: nil)
+          @mapping = mapping || ServiceMapping.new(env['BEACON_SERVICE_MAPPING'], logger: logger)
           mode = value(properties['beacon.dbm.propagation.mode']) || value(env['BEACON_DBM_PROPAGATION_MODE'])
           append = value(properties['beacon.dbm.always-append-sql-comment']) || value(env['BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT'])
           @explicit = !mode.nil?
@@ -67,20 +51,19 @@ module OpenTelemetry
 
         # Both drivers expose the handshake version without a server round trip.
         def inject_mysql(client, sql, attributes, span = nil, parent = nil)
-          attributes = attributes.merge('db.system.name' => 'mariadb') if system_name(attributes) == 'mysql' && client.server_info[:version].include?('MariaDB')
-          inject(sql, attributes, span, parent, prepared: span.nil?)
-        rescue StandardError
-          sql
+          inject(sql, attributes, span, parent, prepared: span.nil?) do |system|
+            system == 'mysql' && client.server_info[:version].include?('MariaDB') ? 'mariadb' : system
+          end
         end
 
         # A no-op tracer may reuse the parent's context instead of creating a database span.
-        def inject(sql, attributes, span, parent, prepared: false)
+        def inject(sql, attributes, span, parent, prepared: false, &)
           context = span&.context
           if mode == 'full' && !prepared && context&.valid? && context.span_id != parent.span_id
             flags = context.trace_flags.sampled? ? '01' : '00'
             traceparent = "00-#{context.hex_trace_id}-#{context.hex_span_id}-#{flags}"
           end
-          rewrite(sql, attributes, prepared: prepared, traceparent: traceparent)
+          rewrite(sql, attributes, prepared: prepared, traceparent: traceparent, &)
         rescue StandardError
           sql
         end
@@ -95,10 +78,12 @@ module OpenTelemetry
           system = system_name(attributes)
           return sql unless system
 
-          position = DBMBoundary.new(sql, system).position(append, prepared)
+          # The handshake can refine the wire dialect, but alias matching uses the original span system.
+          engine = block_given? ? yield(system) : system
+          position = DBMBoundary.new(sql, engine).position(append, prepared)
           return sql unless position
 
-          marker = comment(attributes, prepared || kind.nil? ? nil : traceparent, system)
+          marker = comment(attributes, prepared || kind.nil? ? nil : traceparent, engine, component: @mapping[system])
           before = sql.byteslice(0, position)
           after = sql.byteslice(position..)
           separator = before.empty? || before.end_with?(' ', "\t", "\r", "\n", "\v", "\f") ? '' : ' '
@@ -107,10 +92,10 @@ module OpenTelemetry
         end
 
         # Serialize only contract keys, in wire order.
-        def comment(attrs, traceparent, system = system_name(attrs))
+        def comment(attrs, traceparent, system = system_name(attrs), component: @mapping[system])
           pairs = [
             pair('db.namespace', value(attrs['db.namespace']) || attrs['db.name']),
-            pair('db.system.alias', attrs['db.system.alias']),
+            pair('db.system.alias', component || attrs['db.system.alias']),
             pair('db.system.name', system),
             @environment,
             pair('server.address', value(attrs['server.address']) || attrs['net.peer.name']),
@@ -123,11 +108,7 @@ module OpenTelemetry
         private
 
         def system_name(attrs)
-          name = value(attrs['db.system.name']) || value(attrs['db.system'])
-          return unless name
-
-          name = name.downcase(:ascii)
-          SYSTEM_ALIASES.fetch(name, name)
+          ServiceMapping.system_name(attrs)
         end
 
         def setting(raw, allowed, logger, name)

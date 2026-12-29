@@ -8,6 +8,8 @@ on:
       - "instrumentation/mysql2/**"
       - "instrumentation/trilogy/**"
       - "beacon/validation/dbm_smoke.rb"
+      - "beacon/validation/service_mapping/**"
+      - "instrumentation/redis/**"
       - ".github/workflows/beacon-dbm.yml"
 
 permissions:
@@ -24,6 +26,10 @@ jobs:
           POSTGRES_PASSWORD: beacon-local-test
         ports: ["5432/tcp"]
         options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=12
+      redis:
+        image: redis:6.2.3-alpine
+        ports: ["6379/tcp"]
+        options: --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=5s --health-retries=12
       mysql:
         image: mysql:8.4
         env:
@@ -46,8 +52,18 @@ jobs:
         working-directory: helpers/sql-processor
         run: |
           echo "bdd63f19c6afd3de5ff7685efa92fc46abdf9e5378e23a3f97c2655248c3e0a5  test/fixtures/trace-dbm-context-propagation.json" | sha256sum --check
+          echo "eac95ab9836eff225a08ea4bf8f8474964f773f44f77135474217666c592c4d4  test/fixtures/trace-db-service-mapping.json" | sha256sum --check
           bundle install
           bundle exec rake test
+      - name: Compare exported PostgreSQL and Redis spans
+        working-directory: beacon/validation/service_mapping
+        env:
+          TEST_POSTGRES_PASSWORD: beacon-local-test
+          TEST_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+          TEST_REDIS_PORT: ${{ job.services.redis.ports[6379] }}
+        run: |
+          bundle install
+          bundle exec ruby mapping_test.rb
       - name: Inspect server SQL and exported spans
         env:
           TEST_POSTGRES_PASSWORD: beacon-local-test
@@ -74,6 +90,7 @@ jobs:
               for mode in disabled service full; do
                 echo "Testing $gemfile in $mode mode"
                 export BEACON_DBM_PROPAGATION_MODE=$mode
+                if [[ $mode == full ]]; then export BEACON_SERVICE_MAPPING="postgres=mapped-db,mysql=mapped-db,mariadb=different"; fi
                 export BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT=false
                 if [[ $mode == service ]]; then export BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT=true; fi
                 if [[ $gemfile == pg_* ]]; then

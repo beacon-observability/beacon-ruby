@@ -1,0 +1,17 @@
+# frozen_string_literal: true
+
+# Copyright The OpenTelemetry Authors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+source 'https://rubygems.org'
+
+gem 'opentelemetry-sdk', '1.13.1'
+gem 'opentelemetry-instrumentation-base', path: '../../../instrumentation/base'
+gem 'opentelemetry-instrumentation-pg', path: '../../../instrumentation/pg'
+gem 'opentelemetry-instrumentation-redis', path: '../../../instrumentation/redis'
+gem 'opentelemetry-helpers-sql', path: '../../../helpers/sql'
+gem 'opentelemetry-helpers-sql-processor', path: '../../../helpers/sql-processor'
+gem 'pg', '1.7.0'
+gem 'redis', '5.4.1'
+gem 'minitest', '~> 6.0.0'

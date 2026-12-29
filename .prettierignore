@@ -4,6 +4,7 @@
 
 # Immutable normative fixtures retain the exact pinned specification bytes.
 helpers/sql-processor/test/fixtures/trace-dbm-context-propagation.json
+helpers/sql-processor/test/fixtures/trace-db-service-mapping.json
 security/test/fixtures/beacon-security-event-v2.schema.json
 security/test/fixtures/beacon-security-siem-v1.schema.json
 security/test/fixtures/spec/

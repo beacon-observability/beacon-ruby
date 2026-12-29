@@ -58,7 +58,8 @@ describe 'Beacon SQL propagation' do
                else { 'db.statement' => sql }
                end
     _(span.attributes.slice('db.statement', 'db.query.text')).must_equal expected
-    _(span.attributes['db.system.alias']).must_equal 'orders-db'
+    component = ENV['BEACON_SERVICE_MAPPING'] ? 'mapped-db' : 'orders-db'
+    _(span.attributes['db.system.alias']).must_equal component
     if ENV.fetch('BEACON_DBM_PROPAGATION_MODE') == 'disabled'
       _(observed).must_equal sql
     else
@@ -68,7 +69,7 @@ describe 'Beacon SQL propagation' do
                  (client.server_info[:version].include?('MariaDB') ? 'mariadb' : 'mysql')
                end
       _(observed).must_include "db.system.name='#{system}'"
-      _(observed).must_include "db.system.alias='orders-db'"
+      _(observed).must_include "db.system.alias='#{component}'"
       _(observed).must_include "service.name='dbm-smoke'"
       _(observed).wont_include 'private-bind'
       if ENV.fetch('BEACON_DBM_PROPAGATION_MODE') == 'full'

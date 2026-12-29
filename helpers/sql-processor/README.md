@@ -66,6 +66,10 @@ instead of prepending (default `false`). Restart to apply changes. See the
 [Beacon DBM guide](../../beacon/DBM.md) for source dependencies, supported
 drivers, sampling, prepared statements and database log visibility.
 
+Set `BEACON_SERVICE_MAPPING=postgres=orders-db,redis=orders-cache` to add
+`db.system.alias` independently of SQL comments. See [database component aliases](../../beacon/DBM.md#database-component-aliases)
+for automatic SQL driver setup, explicit non-SQL installation and supported scopes.
+
 ## How can I get involved?
 
 The `opentelemetry-helpers-sql-processor` gem source is [on github][repo-github], along with related gems including `opentelemetry-instrumentation-pg` and `opentelemetry-instrumentation-trilogy`.
