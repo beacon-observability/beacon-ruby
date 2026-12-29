@@ -110,6 +110,8 @@ identify the source gems reviewed here. Matching uses the full scope name.
 Verified on CRuby 3.3.12 with SDK 1.13.1. Its `on_finishing` runs under a
 non-reentrant lock and `on_finish` receives immutable attributes. The processor
 wraps `finish` on eligible individual spans to read late writes before locking.
+A successful PG connection reports its system after connecting. If it fails
+before that write, the span has no database system and gets no alias.
 SDK attribute limits still apply. Active Record internal spans, SQLite,
 AWS SDK, native driver scopes and arbitrary application tracers are outside
 this list. Active Record calls can qualify via a supported underlying driver.
@@ -143,7 +145,14 @@ on loopback, set `TEST_POSTGRES_PASSWORD`, `TEST_POSTGRES_PORT` and
 `TEST_REDIS_PORT`. In `beacon/validation/service_mapping`, run `bundle install`
 and `bundle exec ruby mapping_test.rb`. The test compares actual exported spans
 with and without mapping using a test peer rule for just one loopback hostname.
-It also checks the comment seen by PostgreSQL.
+It also checks failed connections and the comment seen by PostgreSQL.
+
+The [DBM workflow](../.github/workflows/beacon-dbm.yml) exercises MySQL and
+MariaDB with manual and configured aliases. For the driver smoke test below,
+leave both mapping and `TEST_EXPECTED_ALIAS` unset for the baseline. To check
+a match, set `BEACON_SERVICE_MAPPING=mysql=mapped-db,mariadb=different` and
+`TEST_EXPECTED_ALIAS=mapped-db`. For a MariaDB-only rule, leave
+`TEST_EXPECTED_ALIAS` unset because these clients report `mysql`.
 
 Use disposable loopback databases with the postgres or root test account.
 Set `TEST_POSTGRES_PASSWORD` and `TEST_POSTGRES_PORT`, or `TEST_MYSQL_PASSWORD`

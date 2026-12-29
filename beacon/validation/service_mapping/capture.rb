@@ -52,6 +52,17 @@ OpenTelemetry::Helpers::SqlProcessor::ServiceMapping.install if ARGV.include?('r
 
 queries = []
 OpenTelemetry.tracer_provider.tracer('mapping-smoke').in_span('request') do
+  unless ARGV.include?('redis-only')
+    begin
+      PG.connect(host: '127.0.0.1', port: ENV.fetch('TEST_POSTGRES_PORT'), user: 'postgres',
+                 password: ENV.fetch('TEST_POSTGRES_PASSWORD'), dbname: 'missing_mapping_test_database') do
+        raise 'expected the test database to be absent'
+      end
+    rescue PG::ConnectionBad
+      # Failed connections never reach PG's late connection attribute writer.
+    end
+  end
+
   %w[localhost 127.0.0.1].each do |host|
     unless ARGV.include?('redis-only')
       PG.connect(host: host, port: ENV.fetch('TEST_POSTGRES_PORT'), user: 'postgres', password: ENV.fetch('TEST_POSTGRES_PASSWORD')) do |pg|
@@ -68,7 +79,7 @@ end
 spans = exporter.finished_spans.map do |span|
   raise 'resource changed' unless span.resource.equal?(OpenTelemetry.tracer_provider.resource)
 
-  { name: span.name, kind: span.kind, attributes: span.attributes, resource: span.resource.attribute_enumerator.to_h,
+  { name: span.name, kind: span.kind, status: span.status.code, attributes: span.attributes, resource: span.resource.attribute_enumerator.to_h,
     scope: span.instrumentation_scope.name, version: span.instrumentation_scope.version,
     trace: span.hex_trace_id, id: span.hex_span_id, parent: span.hex_parent_span_id, sampled: span.trace_flags.sampled?, state: span.tracestate.to_s }
 end

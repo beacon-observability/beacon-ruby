@@ -7,6 +7,7 @@
 require 'json'
 require 'minitest/autorun'
 require 'open3'
+require 'opentelemetry/sdk'
 
 describe 'Beacon service mapping at SDK startup' do
   rules = 'postgres=Orders DB,redis=Cache,private-invalid,mysql=private-secret,mysql=conflict'
@@ -36,9 +37,13 @@ describe 'Beacon service mapping at SDK startup' do
         peers = spans.select { |span| span['name'].start_with?(operation) }.map { |span| span['attributes']['peer.service'] }
         _(peers).must_equal ['billing-db', nil]
       end
-      _(spans.count { |span| span['name'] == 'connect' }).must_equal 2
+      connections = spans.select { |span| span['name'] == 'connect' }
+      _(connections.length).must_equal 3
+      failed = connections.first
+      _(failed['status']).must_equal OpenTelemetry::Trace::Status::ERROR
+      _((failed['attributes'] || {}).keys & %w[db.system db.system.name db.system.alias]).must_be_empty
       spans.each do |span|
-        next unless span['kind'] == 'client'
+        next unless span['kind'] == 'client' && span != failed
 
         attrs = span.fetch('attributes')
         expected = components.fetch(attrs.fetch('db.system'))

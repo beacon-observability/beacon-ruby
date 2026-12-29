@@ -90,7 +90,11 @@ jobs:
               for mode in disabled service full; do
                 echo "Testing $gemfile in $mode mode"
                 export BEACON_DBM_PROPAGATION_MODE=$mode
-                if [[ $mode == full ]]; then export BEACON_SERVICE_MAPPING="postgres=mapped-db,mysql=mapped-db,mariadb=different"; fi
+                unset BEACON_SERVICE_MAPPING TEST_EXPECTED_ALIAS
+                if [[ $mode == full ]]; then
+                  export BEACON_SERVICE_MAPPING="postgres=mapped-db,mysql=mapped-db,mariadb=different"
+                  export TEST_EXPECTED_ALIAS=mapped-db
+                fi
                 export BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT=false
                 if [[ $mode == service ]]; then export BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT=true; fi
                 if [[ $gemfile == pg_* ]]; then
@@ -101,5 +105,14 @@ jobs:
                   done
                 fi
               done
+              if [[ $gemfile != pg_* ]]; then
+                export TEST_MYSQL_PORT=$MARIADB_PORT
+                for mode in disabled service; do
+                  export BEACON_DBM_PROPAGATION_MODE=$mode
+                  TEST_EXPECTED_ALIAS=mapped-db BEACON_SERVICE_MAPPING=mysql=mapped-db bundle exec ruby ../../beacon/validation/dbm_smoke.rb
+                  unset TEST_EXPECTED_ALIAS
+                  BEACON_SERVICE_MAPPING=mariadb=different bundle exec ruby ../../beacon/validation/dbm_smoke.rb
+                done
+              fi
             )
           done

@@ -58,7 +58,7 @@ describe 'Beacon SQL propagation' do
                else { 'db.statement' => sql }
                end
     _(span.attributes.slice('db.statement', 'db.query.text')).must_equal expected
-    component = ENV['BEACON_SERVICE_MAPPING'] ? 'mapped-db' : 'orders-db'
+    component = ENV.fetch('TEST_EXPECTED_ALIAS', 'orders-db')
     _(span.attributes['db.system.alias']).must_equal component
     if ENV.fetch('BEACON_DBM_PROPAGATION_MODE') == 'disabled'
       _(observed).must_equal sql
@@ -78,6 +78,31 @@ describe 'Beacon SQL propagation' do
         _(observed).wont_include 'traceparent'
       end
       _(observed.scan('/*').size).must_equal 1
+    end
+  end
+
+  if DRIVER != 'pg'
+    it 'matches the original MySQL span system independently of the server dialect' do
+      sql = 'SELECT INFO FROM information_schema.PROCESSLIST WHERE ID = CONNECTION_ID()'
+      observed = DRIVER == 'mysql2' ? client.query(sql).first.values.first : client.query(sql).rows.first.first
+      span = EXPORTER.finished_spans.last
+      _(span.kind).must_equal :client
+      semantics = ENV.fetch('OTEL_SEMCONV_STABILITY_OPT_IN', nil) if DRIVER == 'trilogy'
+      systems = case semantics
+                when 'database' then { 'db.system.name' => 'mysql' }
+                when 'database/dup' then { 'db.system' => 'mysql', 'db.system.name' => 'mysql' }
+                else { 'db.system' => 'mysql' }
+                end
+      _(span.attributes.slice('db.system', 'db.system.name')).must_equal systems
+      component = ENV.fetch('TEST_EXPECTED_ALIAS', nil)
+      _(span.attributes.slice('db.system.alias')).must_equal({ 'db.system.alias' => component }.compact)
+      if ENV.fetch('BEACON_DBM_PROPAGATION_MODE') == 'disabled'
+        _(observed).must_equal sql
+      else
+        system = client.server_info[:version].include?('MariaDB') ? 'mariadb' : 'mysql'
+        _(observed).must_include "db.system.name='#{system}'"
+        _(observed.scan(/db\.system\.alias='([^']*)'/).flatten).must_equal Array(component)
+      end
     end
   end
 
