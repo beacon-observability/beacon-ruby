@@ -19,11 +19,12 @@ bilingual documentation update to `beacon-docs` through a PR.
 The v1.2.1 target updates the profiling gem to `0.1.1` while Security remains
 `0.1.0`. Keep component versions distinct from the source snapshot version.
 
-For v1.3.3, verify the v1.3.2 Security 0.4.2 and profiling 0.1.2 gems
+For v1.3.4, verify the v1.3.3 Security 0.4.2 and profiling 0.1.2 gems
 against the published checksums and compare their packaged files with the
 committed archive. Reuse both unchanged gems and include them in the checksums
 and assets. Run the [database monitoring checks](DBM.md#verification) and
-record the tested drivers and server versions separately from the trace
+record driver and server versions, exported aliases and SQL comments. Keep AWS SDK
+stub results separate from live database checks and the trace
 Collector check. Record any gaps in live receiver validation.
 
 ## Prepare and Validate
@@ -44,7 +45,7 @@ Collector check. Record any gaps in live receiver validation.
 Run from the repository root, using a new output directory outside the source tree:
 
 ```sh
-beacon_release_version=1.3.3
+beacon_release_version=1.3.4
 beacon_release_commit=$(git rev-parse HEAD)
 beacon_release_dir=../beacon-ruby-release-${beacon_release_version}
 mkdir "$beacon_release_dir"
