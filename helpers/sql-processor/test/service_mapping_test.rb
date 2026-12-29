@@ -67,6 +67,35 @@ describe OpenTelemetry::Helpers::SqlProcessor::ServiceMapping do
     end
   end
 
+  it 'requires an exact DynamoDB scope, handler, service and normalized database system' do
+    provider.add_span_processor(processor.new(mapping.new('aws.dynamodb=Orders,redis=Cache')))
+    scopes = { 'OpenTelemetry::Instrumentation::AwsSdk' => 'Aws::Plugins::AwsSdk', 'aws.dynamodb.client' => 'Aws::Plugins::Telemetry' }
+    scopes.each do |scope, handler|
+      attrs = { 'rpc.system' => 'aws-api', 'rpc.service' => 'DynamoDB', 'code.namespace' => handler, 'db.system' => ' DynamoDB ' }
+      tracer = provider.tracer(scope)
+      tracer.in_span('ListTables', kind: :client, attributes: attrs.dup) {}
+      _(exporter.finished_spans.last.attributes).must_equal attrs.merge('db.system.alias' => 'Orders')
+
+      [
+        attrs.merge('rpc.service' => 'S3'),
+        attrs.except('rpc.service'),
+        attrs.merge('rpc.system' => 'other'),
+        attrs.merge('code.namespace' => 'custom'),
+        attrs.merge('db.system.name' => 'redis'),
+        attrs.except('db.system')
+      ].each do |other|
+        tracer.in_span('ListTables', kind: :client, attributes: other.dup) {}
+        _(exporter.finished_spans.last.attributes).must_equal other
+      end
+      tracer.in_span('ListTables', kind: :internal, attributes: attrs.dup) {}
+      _(exporter.finished_spans.last.attributes).must_equal attrs
+      provider.tracer("#{scope}.custom").in_span('ListTables', kind: :client, attributes: attrs.dup) {}
+      _(exporter.finished_spans.last.attributes).must_equal attrs
+      tracer.in_span('ListTables', kind: :client, attributes: attrs.dup) { |span| span['rpc.service'] = 'S3' }
+      _(exporter.finished_spans.last.attributes).wont_include 'db.system.alias'
+    end
+  end
+
   it 'retains the environment-selected exporter and sampler' do
     script = <<~RUBY
       require 'opentelemetry/sdk'

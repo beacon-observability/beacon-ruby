@@ -1,0 +1,30 @@
+# frozen_string_literal: true
+
+# Copyright The OpenTelemetry Authors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+source 'https://rubygems.org'
+
+gem 'opentelemetry-sdk', '1.13.1'
+gem 'opentelemetry-instrumentation-base', path: '../../../../instrumentation/base'
+gem 'opentelemetry-instrumentation-aws_sdk', path: '../../../../instrumentation/aws_sdk'
+gem 'opentelemetry-helpers-sql-processor', path: '../../../../helpers/sql-processor'
+gem 'minitest', '~> 6.0.0'
+gem 'rexml'
+gem 'base64'
+gem 'bigdecimal'
+
+case ENV.fetch('TEST_AWS_SDK')
+when 'v2'
+  gem 'aws-sdk', '2.11.632'
+  gem 'webrick', '~> 1.9.0'
+when 'legacy'
+  gem 'aws-sdk-core', '3.202.0'
+  gem 'aws-sdk-dynamodb', '1.118.0'
+  gem 'aws-sdk-s3', '1.159.0'
+when 'telemetry'
+  gem 'aws-sdk-core', '3.257.0'
+  gem 'aws-sdk-dynamodb', '1.175.0'
+  gem 'aws-sdk-s3', '1.210.0'
+end

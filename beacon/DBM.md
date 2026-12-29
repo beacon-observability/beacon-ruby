@@ -94,7 +94,7 @@ or conflicting entries. The warning never includes configuration values.
 
 ### Supported instrumentation scopes
 
-Scope names have the exact prefix `OpenTelemetry::Instrumentation::`. Versions
+The seven scopes in this table have the exact prefix `OpenTelemetry::Instrumentation::`. Versions
 identify the source gems reviewed here. Matching uses the full scope name.
 
 | Scope suffix | Instrumentation version | Verification                               |
@@ -113,8 +113,47 @@ wraps `finish` on eligible individual spans to read late writes before locking.
 A successful PG connection reports its system after connecting. If it fails
 before that write, the span has no database system and gets no alias.
 SDK attribute limits still apply. Active Record internal spans, SQLite,
-AWS SDK, native driver scopes and arbitrary application tracers are outside
+unlisted native driver scopes and arbitrary application tracers are outside
 this list. Active Record calls can qualify via a supported underlying driver.
+
+### DynamoDB through the AWS SDK
+
+Use `BEACON_SERVICE_MAPPING=dynamodb=orders-db` or the equivalent key
+`aws.dynamodb`. Load `opentelemetry-instrumentation-aws_sdk` 0.13.0 from this
+source tree and use `config.use('OpenTelemetry::Instrumentation::AwsSdk')`
+inside SDK configuration. Call
+`OpenTelemetry::Helpers::SqlProcessor::ServiceMapping.install` afterwards as
+in the Redis example. For V3 telemetry, pass
+`telemetry_provider: Aws::Telemetry::OTelProvider.new` to the DynamoDB client.
+The default no-op telemetry provider produces no spans.
+
+Only CLIENT spans with `rpc.system=aws-api`, `rpc.service=DynamoDB` and the
+following exact scope and `code.namespace` pairs qualify. The selected system
+must normalize to `aws.dynamodb`. S3 and other AWS services are excluded even
+when they share a scope or have a configured alias.
+
+| Tested SDK path                | Scope                                    | Handler namespace         |
+| ------------------------------ | ---------------------------------------- | ------------------------- |
+| aws-sdk 2.11.632               | `OpenTelemetry::Instrumentation::AwsSdk` | `Aws::Plugins::AwsSdk`    |
+| Core 3.202.0, DynamoDB 1.118.0 | `OpenTelemetry::Instrumentation::AwsSdk` | `Aws::Plugins::AwsSdk`    |
+| Core 3.257.0, DynamoDB 1.175.0 | `aws.dynamodb.client`                    | `Aws::Plugins::Telemetry` |
+
+The legacy scope reports version 0.13.0. The V3 telemetry scope reports an
+empty version. These checks cover local SDK stubs with the default,
+`database` and `database/dup` conventions. They do not contact AWS or test
+custom telemetry providers. To repeat them in
+`beacon/validation/service_mapping/aws`, use the following commands.
+
+```sh
+export AWS_EC2_METADATA_DISABLED=true
+for sdk in v2 legacy telemetry; do
+  export TEST_AWS_SDK=$sdk
+  bundle install
+  for mode in "" database database/dup; do
+    OTEL_SEMCONV_STABILITY_OPT_IN="$mode" bundle exec ruby dynamodb_test.rb
+  done
+done
+```
 
 ## Verified source matrix
 

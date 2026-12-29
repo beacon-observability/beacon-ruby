@@ -96,6 +96,11 @@ module OpenTelemetry
       class ServiceMappingProcessor
         SCOPES = %w[PG Mysql2 Trilogy Redis Mongo Dalli LMDB].map { |name| "OpenTelemetry::Instrumentation::#{name}" }.freeze
 
+        DYNAMODB_HANDLERS = {
+          'OpenTelemetry::Instrumentation::AwsSdk' => 'Aws::Plugins::AwsSdk',
+          'aws.dynamodb.client' => 'Aws::Plugins::Telemetry'
+        }.freeze
+
         # SDK 1.13.1 holds a non-reentrant mutex in on_finishing, and on_finish
         # is immutable. Wrap only eligible instances so PG connect and other
         # late attributes are visible before the SDK acquires its finish lock.
@@ -115,14 +120,22 @@ module OpenTelemetry
 
         # Attach only to database clients from the supported source gems.
         def on_start(span, _parent_context)
-          return unless span.kind == :client && SCOPES.include?(span.instrumentation_scope.name)
+          return unless span.kind == :client
+
+          scope = span.instrumentation_scope.name
+          return unless SCOPES.include?(scope) || (DYNAMODB_HANDLERS.key?(scope) && dynamodb?(scope, span.attributes))
 
           span.extend(BeforeFinish).beacon_service_mapping = self
         end
 
         # Never interrupt SDK finalization for an incompatible attribute encoding.
         def apply(span)
-          component = @mapping[ServiceMapping.system_name(span.attributes || {})]
+          attrs = span.attributes || {}
+          system = ServiceMapping.system_name(attrs)
+          scope = span.instrumentation_scope.name
+          return if DYNAMODB_HANDLERS.key?(scope) && (system != 'aws.dynamodb' || !dynamodb?(scope, attrs))
+
+          component = @mapping[system]
           span.set_attribute('db.system.alias', component) if component
         rescue StandardError
           nil
@@ -137,6 +150,14 @@ module OpenTelemetry
         end
 
         alias shutdown force_flush
+
+        private
+
+        # The legacy AWS scope is shared by all services, including S3.
+        def dynamodb?(scope, attrs)
+          attrs && attrs['rpc.service'] == 'DynamoDB' && attrs['rpc.system'] == 'aws-api' &&
+            attrs['code.namespace'] == DYNAMODB_HANDLERS.fetch(scope)
+        end
       end
     end
   end

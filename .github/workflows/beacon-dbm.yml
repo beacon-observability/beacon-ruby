@@ -10,6 +10,7 @@ on:
       - "beacon/validation/dbm_smoke.rb"
       - "beacon/validation/service_mapping/**"
       - "instrumentation/redis/**"
+      - "instrumentation/aws_sdk/**"
       - ".github/workflows/beacon-dbm.yml"
 
 permissions:
@@ -64,6 +65,18 @@ jobs:
         run: |
           bundle install
           bundle exec ruby mapping_test.rb
+      - name: Check DynamoDB and S3 with local AWS SDK stubs
+        working-directory: beacon/validation/service_mapping/aws
+        env:
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: |
+          for sdk in v2 legacy telemetry; do
+            export TEST_AWS_SDK=$sdk
+            bundle install
+            for mode in "" database database/dup; do
+              OTEL_SEMCONV_STABILITY_OPT_IN="$mode" bundle exec ruby dynamodb_test.rb
+            done
+          done
       - name: Inspect server SQL and exported spans
         env:
           TEST_POSTGRES_PASSWORD: beacon-local-test
